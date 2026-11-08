@@ -1,0 +1,178 @@
+# 주식 분석 에이전트 (프로젝트 전용)
+
+이 프로젝트(`D:\VScode_Workspace\stock`)에만 적용되는 Claude Code 서브에이전트 9개를 `.claude/agents/`에, 전체 파이프라인을 한 번에 실행하는 슬래시 커맨드 `/analyze`를 `.claude/commands/`에 정의해 두었습니다. 다른 프로젝트에는 영향을 주지 않습니다.
+
+## 폴더 구조
+
+```
+stock/
+├─ .claude/
+│  ├─ agents/        # 서브에이전트 9개 (아래 표 참고)
+│  ├─ commands/
+│  │  └─ analyze.md  # /analyze 슬래시 커맨드 (전체 파이프라인)
+│  └─ skills/
+│     └─ naverstock-web-api/  # 네이버증권 비공식 공개 API 읽기 전용 스킬 (technical-analyst가 사용)
+├─ history/          # 종목명(YYYY-MM-DD).md 판단 기록 (history-writer가 생성)
+├─ report/           # report(YYYY-MM-DD).pdf 종합 보고서 (create-report가 생성)
+│  └─ fonts/         # NanumGothic.ttf 등 PDF 임베드용 나눔고딕 폰트 파일
+├─ reference/        # 기술적 분석가의 판단 틀에 참고한 차트 교육 자료(PDF)
+└─ readme.md
+```
+
+## 에이전트 목록
+
+| 이름 | 파일 | 역할 |
+|---|---|---|
+| `financial-analyst` | `.claude/agents/financial-analyst.md` | 재무 분석가 — 매출 추이, 영업이익률, 순이익률, PER, PBR, ROE, 부채비율, 유동비율을 조사하고 A~D 등급으로 재무 건전성 평가 |
+| `news-analyst` | `.claude/agents/news-analyst.md` | 뉴스 분석가 — 최근 1개월 **종목 직접 뉴스**를 호재/악재로 분류하고 시장 심리(긍정/중립/부정) 판정 |
+| `industry-researcher` | `.claude/agents/industry-researcher.md` | 산업 연구원 — **업종에 직결된** 글로벌 동향, 경쟁사 실적, 정책/규제 변화를 조사하고 업종 전망(긍정/중립/부정) 판정 |
+| `geopolitical-analyst` | `.claude/agents/geopolitical-analyst.md` | 지정학/매크로 리스크 분석가 — 전쟁·분쟁, 선거/정권교체, 환율, 금리, 원자재 가격, 통상·외교 갈등 등 **종목명이 직접 언급되지 않는 거시 이슈**가 해당 종목에 미치는 간접 영향을 판정 |
+| `technical-analyst` | `.claude/agents/technical-analyst.md` | 기술적 분석가 — 가격·거래량·이동평균선 구조만 보고 신고가 함정, 쌍봉, 이동평균선 속임수 패턴, 상승/하락 추세전환 완성 여부를 판정 |
+| `aggressive-strategist` | `.claude/agents/aggressive-strategist.md` | 공격적 전략가 — 위 다섯 분석을 종합해 최종 투자 판단(적극 매수/분할 매수/관망/비중 축소/매도) + 목표 수익률/손절 라인/진입 타이밍 제시 |
+| `history-writer` | `.claude/agents/history-writer.md` | 결과 기록자 — `aggressive-strategist`가 판단을 낼 때마다 그 결과를 `history/종목명(날짜).md`로 저장 (사후 검증용). 기록 후 매번 PDF 보고서 생성 여부를 묻는다 |
+| `create-report` | `.claude/agents/create-report.md` | 보고서 생성자 — 날짜를 지정하면 `history/`의 해당 날짜 기록들을 모아 `./report/report(날짜).pdf`로 생성(한글 폰트: `./report/fonts/`의 나눔고딕 기본) |
+| `accuracy-verification` | `.claude/agents/accuracy-verification.md` | 정확도 검증 — `history/`에 쌓인 과거 판단과 실제 가격 흐름을 비교해 `aggressive-strategist`의 적중률을 측정 (독립 호출) |
+
+> `news-analyst`·`industry-researcher`·`geopolitical-analyst` 세 에이전트는 커버 범위가 서로 겹치지 않도록 역할을 나눠 놓았습니다: 종목 직접 뉴스 / 업종 내부 정책·경쟁 / 종목명이 안 나오는 거시·지정학 이슈. 예를 들어 "미국-이란 전쟁", "미국 중간선거 결과"처럼 종목명이 직접 언급되지 않는 이슈는 `geopolitical-analyst`가 전담합니다.
+>
+> `technical-analyst`는 위 네 에이전트와 완전히 다른 축입니다 — 재료(뉴스·재무·산업·거시)가 아니라 **차트 구조 자체**(정배열/역배열, 고점·저점 패턴)만 봅니다. "신고가=호재", "눌림목=매수 기회" 같은 통념을 그대로 따르지 않고, 신고가 직후 쌍봉이 형성되는지, 이동평균선 이탈 후 반등이 진짜 반등인지 속임수인지, 고점/저점 구조상 추세가 전환됐는지를 판정합니다. `reference/` 폴더의 차트 교육 자료(실전 사례 PDF 2건)를 검토해 반영한 판단 틀입니다.
+
+각 에이전트는 자기 역할에만 집중하도록 설계되어 있어, 다른 영역(예: 재무 분석가가 뉴스나 투자 의견을 언급하는 것)은 다루지 않습니다.
+
+## `naverstock-web-api` 스킬 (가격·차트 데이터 소스)
+
+`technical-analyst`는 WebSearch로 가격/캔들 데이터를 추측하는 대신, `.claude/skills/naverstock-web-api/`에 설치된 [naverstock-api-skill](https://github.com/dd3ok/naverstock-api-skill)(MIT 라이선스) 스킬로 네이버증권의 비공식·읽기 전용 공개 API를 직접 호출합니다.
+
+- **용도**: 종목코드 조회(`search.py`), 현재가·52주 최고/최저가·PER/PBR 스냅샷(`stock_summary.py`), 일봉·주봉 OHLCV(`stock_detail_pages.py chart-prices`)
+- **실행 방법**: `py .claude/skills/naverstock-web-api/scripts/<스크립트>.py ...` (이 환경에서는 `python`/`python3`가 아니라 `py`가 실제 Python 3.14를 가리킵니다 — 직접 설치 후 실제 호출로 검증함)
+- **안전 설계**: 로그인·계정·주문·보유종목 등 민감 엔드포인트는 코드 레벨에서 차단(allowlist/denylist), 표준 라이브러리만 사용(추가 의존성 없음), 응답 크기·요청량 상한 적용. 자세한 사용 규칙은 `.claude/skills/naverstock-web-api/SKILL.md`와 `references/safety-rules.md` 참고.
+- **한계**: 비공식·미문서화 API라 경로나 응답 형식이 예고 없이 바뀔 수 있습니다. 로그인/계좌/매매 관련 기능은 없습니다(읽기 전용).
+
+## 사용법
+
+### 0. `/analyze` 슬래시 커맨드 (가장 권장)
+
+다섯 전문가 병렬 분석 → `aggressive-strategist` 종합 → `history-writer` 기록까지 전체 파이프라인을 한 줄로 실행합니다. 정의 파일은 `.claude/commands/analyze.md`입니다.
+
+```
+/analyze 삼성전자
+/analyze SK하이닉스 2026년 11월 둘째주 기준
+```
+
+커맨드는 기준일 확정 → 다섯 전문가 병렬 호출 → 종합 판단 → 기준가 확정(전문가별 현재가가 다르면 근거와 함께 선택) → 기록 → 요약 보고 순서로 진행합니다. 아래 1~3번은 커맨드 없이 직접 지시하는 방법입니다.
+
+### 1. 개별 호출
+
+Claude Code 대화창에서 특정 종목을 지정해 역할 하나만 쓸 수 있습니다.
+
+```
+financial-analyst로 삼성전자 재무 분석해줘
+```
+
+```
+news-analyst로 카카오 최근 한 달 뉴스 심리 분석해줘
+```
+
+### 2. 전체 파이프라인 직접 호출
+
+다섯 전문가 → 전략가 종합까지 한 번에 요청:
+
+```
+삼성전자 분석해줘, financial-analyst, news-analyst, industry-researcher, geopolitical-analyst,
+technical-analyst를 각각 호출한 다음 aggressive-strategist로 종합해줘
+```
+
+Claude가 다섯 전문가 에이전트를 병렬로 실행하고, 결과가 모두 모이면 `aggressive-strategist`에게 다섯 결과를 입력으로 넘겨 최종 판단(5단계 판정 + 목표 수익률 + 손절 라인 + 진입 타이밍)을 받습니다.
+
+### 3. 결과 기록 (`history-writer`)
+
+`aggressive-strategist`가 최종 판단을 낼 때마다, 그 결과를 `history-writer`에게 넘겨 `history/종목명(날짜).md` 파일로 저장합니다. 파이프라인 전체를 요청하면 자연스럽게 마지막 단계로 이어집니다.
+
+```
+삼성전자 분석해줘. financial-analyst, news-analyst, industry-researcher, geopolitical-analyst,
+technical-analyst 결과를 모아서 aggressive-strategist로 종합하고, 그 결과를 history-writer로 기록까지 남겨줘
+```
+
+기록 파일은 맨 위에 YAML frontmatter를 포함하며, 이후 `accuracy-verification`이 이 값을 기계적으로 읽어 검증에 사용합니다.
+
+| 필드 | 형식 | 비고 |
+|---|---|---|
+| `stock`, `ticker` | 문자열 | 종목코드 확인 불가 시 `unknown` |
+| `analysis_date` | `YYYY-MM-DD` | 분석 기준일 |
+| `reference_price` | 숫자(원) | 분석 시점 기준가 |
+| `verdict` | 적극 매수 / 분할 매수 / 관망 / 비중 축소 / 매도 | |
+| `target_return_pct` | 숫자(%) | 범위로 제시되면 하한값 |
+| `target_return_pct_max` | 숫자(%) | 범위일 때만 기록(상한값) |
+| `stop_loss_pct` | 숫자(%) | 예: `-15` |
+| `financial_grade` | A / B / C / D / unknown | |
+| `news_sentiment`, `industry_outlook`, `geopolitical_risk` | 긍정 / 중립 / 부정 / unknown | |
+| `technical_signal` | 상승추세전환 / 하락추세전환 / 상승추세유지 / 추세전환진행중 / 횡보 / unknown | |
+
+숫자 필드에는 따옴표·`%`·`원`·`~`를 넣지 않습니다. 예: 목표 수익률 "25~30%" → `target_return_pct: 25`, `target_return_pct_max: 30`.
+
+`history-writer`는 기록을 저장할 때마다 **매번** "이 날짜 기록을 포함해 PDF 보고서를 생성할까요?"라고 물어봅니다. 생성을 원하면 그 자리에서 승인하면 되고, `history-writer` 자신은 PDF를 만들지 않습니다 — 아래 `create-report`가 실제 변환을 담당합니다.
+
+### 3-1. PDF 보고서 생성 (`create-report`)
+
+날짜 하나를 지정하면 `history/`에서 그 날짜의 기록(`종목명(YYYY-MM-DD).md`) 파일을 모두 찾아 한 개의 PDF로 합칩니다. 표지 + 종목별 요약 표 + 종목별 상세 섹션으로 구성되며, **한글 기본 폰트는 `./report/fonts/`에 있는 나눔고딕(NanumGothic)**입니다.
+
+```
+create-report로 2026-11-09 기록 PDF 보고서 만들어줘
+```
+
+- 해당 날짜의 기록이 `history/`에 없으면 "해당 날짜의 기록이 없습니다"라고 보고하고 종료합니다.
+- `./report/fonts/NanumGothic.ttf`(및 Bold/ExtraBold)를 `@font-face`로 PDF에 직접 임베드합니다. 혹시 이 폴더가 비어 있으면 `reference/fonts/` → 시스템 폰트 순으로 찾고, 그래도 없으면 대체 폰트(맑은 고딕)로 렌더링되었다고 완료 보고 시 명시합니다.
+- PDF 변환은 `pandoc` → `wkhtmltopdf` → Edge/Chrome 헤드리스 → Python `weasyprint` 순서로 사용 가능한 도구를 찾아 시도하며, 모두 실패하면 HTML 파일만 남기고 실패 사실을 보고합니다.
+- 결과물은 `./report/report(YYYY-MM-DD).pdf`에 저장됩니다. 같은 이름의 파일이 이미 있으면 덮어쓰지 않고 먼저 확인을 요청합니다.
+
+### 4. 정확도 검증 (`accuracy-verification`, 독립 호출)
+
+다른 에이전트들과 달리 파이프라인에 자동으로 끼지 않고, **필요할 때 따로** 호출합니다. `history/`에 쌓인 과거 `aggressive-strategist` 판단을 실제 가격 흐름과 비교해 적중률을 계산합니다.
+
+```
+accuracy-verification으로 삼성전자 과거 판단 정확도 검증해줘
+```
+
+해당 종목에 대한 기록이 `history/`에 없으면 "검증할 과거 기록이 없습니다"라고 보고합니다. `target_return_pct_max`가 있는 기록은 하한 도달("목표 도달")과 상한 도달("목표 상단 도달")을 구분해 보고하고, frontmatter에 없는 필드는 `unknown`으로 간주합니다.
+
+### 5. 특정 시점/기간을 지정하고 싶을 때
+
+각 에이전트는 "최근 3년", "최근 1개월" 같은 상대 기준으로 동작하므로, 특정 주차 전망이 필요하면 기준일을 명시하면 더 정확합니다.
+
+```
+2026년 11월 둘째주 SK하이닉스 전망 분석해줘
+```
+
+## 참고 / 주의사항
+
+- **새 세션에서만 이름으로 직접 호출 가능(커맨드 포함)**: `.claude/agents/*.md`와 `.claude/commands/*.md` 파일은 세션 시작 시점에 로드됩니다. 에이전트를 추가/수정한 **같은 세션 안**에서는 `financial-analyst` 같은 이름으로 바로 호출하면 "Agent type not found" 오류가 날 수 있습니다. 이 경우 Claude Code를 재시작(새 세션 시작)하면 정상적으로 이름 호출이 됩니다.
+- 모든 에이전트는 **투자 책임을 대신하지 않습니다.** `aggressive-strategist`의 결론은 공격적 성향을 가정한 하나의 관점일 뿐이며, 실제 투자 판단과 책임은 사용자 본인에게 있습니다.
+- 재무/뉴스/산업 데이터는 웹 검색 시점의 정보에 의존하므로, 분석 결과에는 데이터 기준일(언제 기준 수치인지)이 함께 표시됩니다.
+- `history-writer`는 `aggressive-strategist`의 출력을 그대로 보존해서 기록할 뿐, 내용을 평가하거나 수정하지 않습니다. 같은 종목·같은 날짜 기록이 이미 있으면 덮어쓰지 않고 먼저 확인을 요청합니다.
+- `create-report`는 PDF 변환 도구(pandoc, wkhtmltopdf, Edge/Chrome, weasyprint 중 하나)가 시스템에 있어야 실제 PDF를 만들 수 있습니다. 아무것도 없으면 HTML 파일만 생성되고 PDF 변환은 실패로 보고됩니다.
+  - **현재 이 Windows 환경 기준 확인된 사실**(2026-11-09 점검): `pandoc`·`wkhtmltopdf`·`python`은 설치되어 있지 않고, **Microsoft Edge**(`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`)만 있어 Edge 헤드리스 모드(`--headless --print-to-pdf`)가 사실상 유일한 변환 수단입니다 — 실제 테스트로 정상 동작 확인함. 다만 Bash 도구의 유닉스 스타일 경로(`/c/...`)를 그대로 `file://` URL에 넣으면 조용히 실패(`ERR_FILE_NOT_FOUND`)하므로 Windows 경로(`cygpath -w`)로 변환해서 넘겨야 합니다.
+  - 나눔고딕 폰트(`NanumGothic.ttf`, `NanumGothicBold.ttf`, `NanumGothicExtraBold.ttf`)는 `./report/fonts/`에 준비되어 있어 정상적으로 임베드됩니다.
+- `accuracy-verification`은 과거 기록과 실제 가격을 비교하는 **사후 검증**만 수행하며, 새로운 매수/매도 의견을 내지 않습니다.
+
+## 변경 이력
+
+- **2026-11-09 (4)**
+  - `naverstock-web-api` 스킬 설치(`.claude/skills/naverstock-web-api/`, MIT 라이선스, dd3ok/naverstock-api-skill) — `technical-analyst`가 WebSearch 추측 대신 실제 네이버증권 일봉/주봉 OHLCV·52주 고저가·PER/PBR 데이터를 직접 조회하도록 연결. 설치 전 실제 라이브 호출(삼성전자 005930)로 데이터 정합성과 `py`(Python 3.14) 실행 경로를 검증함
+  - `technical-analyst`: tools에 `Bash` 추가, 데이터 소스 섹션 신설(종목코드 조회 → 스냅샷 → 월봉/연봉 OHLCV 순서로 스킬 사용)
+- **2026-11-09 (3)**
+  - PDF 보고서 저장 경로를 `history/reports/` → **`./report/`**로 변경
+  - 나눔고딕 폰트 파일(`NanumGothic.ttf`, `NanumGothicBold.ttf`, `NanumGothicExtraBold.ttf`)이 `./report/fonts/`에 준비됨을 확인 — `create-report`가 이 경로를 1순위로 탐색하도록 수정
+- **2026-11-09 (2)**
+  - 환경 점검: Edge 헤드리스 PDF 변환 실제 테스트로 동작 확인(`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`, 버전 157.x). `pandoc`·`wkhtmltopdf`·`python`은 미설치, 나눔고딕 폰트도 시스템/`reference/fonts/` 어디에도 없음(현재는 맑은 고딕으로 대체됨)을 확인하고 `create-report.md`에 Edge 경로·`file://` 경로 변환 함정(유닉스 경로 그대로 넣으면 `ERR_FILE_NOT_FOUND`)을 구체적으로 반영
+- **2026-11-09 (1)**
+  - `create-report` 신규 추가 — 날짜를 지정하면 `history/`의 해당 날짜 기록들을 모아 `history/reports/report(날짜).pdf`로 생성. 한글 기본 폰트는 나눔고딕(NanumGothic), PDF 변환은 pandoc/wkhtmltopdf/Edge·Chrome 헤드리스/weasyprint 순으로 가용 도구 탐색
+  - `history-writer`: 기록 저장 후 매번 "PDF 보고서를 생성할까요?"라고 묻고 `create-report` 호출을 유도하도록 수정 (직접 PDF를 생성하지는 않음)
+- **2026-11-08 (2)**
+  - `technical-analyst` 신규 추가 — `reference/`의 차트 패턴 교육 자료(신고가 함정, 쌍봉, 이동평균선 속임수, 상승/하락 추세전환) 검토 후 판단 틀로 반영
+  - `aggressive-strategist`: 입력을 "네 전문가"→"다섯 전문가"로 확장, 기술적 분석가의 하락추세전환/속임수 신호는 진입 타이밍을 늦추는 근거로, 상승추세전환(양봉 확인) 신호는 매수를 뒷받침하는 근거로 취급하도록 지침 추가
+  - `history-writer`·`/analyze`: 다섯 전문가 체제로 갱신, frontmatter에 `technical_signal` 필드 추가
+- **2026-11-08 (1)**
+  - `/analyze` 슬래시 커맨드 추가 (`.claude/commands/analyze.md`)
+  - `history-writer`: 숫자 필드 규칙 명시, 목표 수익률 범위용 `target_return_pct_max` 필드 추가, `geopolitical_risk` 필수 기록
+  - `accuracy-verification`: 누락 필드는 `unknown` 처리, 범위 목표 수익률(예전 `"25~30"` 문자열 포함) 해석 규칙 추가
+  - 기존 `history/` 기록 3건 보정: 지정학 분석가 도입 전 기록이라 `geopolitical_risk: unknown` 추가, 삼성전자 목표 수익률 `"25~30"` → `target_return_pct: 25` / `target_return_pct_max: 30`
