@@ -26,5 +26,6 @@ desktop.ini
 # report/fonts/ 의 나눔고딕 폰트는 create-report가 쓰는 프로그램 자원이라 예외로 남깁니다.
 history/
 review/
+portfolio/
 report/*
 !report/fonts/

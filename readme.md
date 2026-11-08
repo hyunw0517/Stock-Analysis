@@ -10,9 +10,14 @@ stock/
 │  ├─ agents/        # 서브에이전트 9개 (아래 표 참고)
 │  ├─ commands/
 │  │  ├─ analyze.md  # /analyze 슬래시 커맨드 (전체 파이프라인)
-│  │  └─ review.md   # /review 슬래시 커맨드 (전 종목 정확도 검증 + 전체 평가)
+│  │  ├─ review.md   # /review 슬래시 커맨드 (전 종목 정확도 검증 + 전체 평가)
+│  │  ├─ portfolio.md  # /portfolio all|me|you 모의 투자 현황
+│  │  ├─ buy.md      # /buy 종목 수량|금액 (내 모의 계좌 매수)
+│  │  └─ sell.md     # /sell 종목 수량|전량 (내 모의 계좌 매도)
 │  ├─ scripts/
-│  │  └─ review_aggregate.py  # /review의 적중률 집계 스크립트
+│  │  ├─ review_aggregate.py       # /review의 적중률 집계 스크립트
+│  │  ├─ paper_trade.py            # 모의 투자 엔진 (A 자동 시뮬레이션 / B 수동 장부)
+│  │  └─ paper_trade_config.json   # 초기 자금·수수료·세율·판정별 비중 설정
 │  ├─ hooks/
 │  │  └─ validate_history.py  # history 기록 frontmatter 자동 검증 (PostToolUse hook)
 │  ├─ settings.json  # hook 등록
@@ -22,6 +27,11 @@ stock/
 ├─ review/           # 사후 평가 결과 (aggressive-strategist가 판단 전에 읽음)
 │  ├─ accuracy/      # 종목명.md 종목별 정확도 검증 (accuracy-verification이 생성)
 │  └─ review(YYYY-MM-DD).md  # 전체 평가 (/review가 생성)
+├─ portfolio/        # 모의 투자 산출물 (git 제외)
+│  ├─ prices/        # 종목·KOSPI 일봉 누적 캐시
+│  ├─ me/ledger.json # 내 계좌(B) 매매 장부
+│  ├─ agent/trades.json  # 에이전트 계좌(A) 시뮬레이션 거래 내역
+│  └─ portfolio(YYYY-MM-DD)-계좌.md  # /portfolio 실행 결과
 ├─ report/           # report(YYYY-MM-DD).pdf 종합 보고서 (create-report가 생성)
 │  └─ fonts/         # NanumGothic.ttf 등 PDF 임베드용 나눔고딕 폰트 파일
 ├─ reference/        # 기술적 분석가의 판단 틀에 참고한 차트 교육 자료(PDF)
@@ -164,6 +174,34 @@ accuracy-verification으로 삼성전자 과거 판단 정확도 검증해줘
 - 채점 대상이 10건 미만이면 모든 해석에 "표본 부족, 잠정"이 붙습니다. 분석일로부터 2주가 안 된 기록은 "검증 보류"로 집계에서 빠집니다.
 - 가격 데이터는 `accuracy-verification`이 `naverstock-web-api` 스킬로 일봉을 직접 받아 계산합니다(실패 시에만 웹 검색).
 
+### 4-2. 모의 투자 (`/portfolio`, `/buy`, `/sell`)
+
+계좌가 두 개 있습니다. 실제 주문 기능은 없고, 시세 조회(읽기 전용)만 합니다.
+
+| 계좌 | 누가 매매하나 | 방식 |
+|---|---|---|
+| **A. 에이전트(you)** | `aggressive-strategist`의 실행 계획 | `history/` 기록의 구조화 실행 계획을 일봉에 대입해 스크립트가 규칙대로 체결·청산. 매번 기록 전체로부터 재계산 |
+| **B. 나(me)** | 사용자 | `/buy`, `/sell`로 입력한 매매를 현재가(KRX `nowPrice`)로 `portfolio/me/ledger.json`에 기록 |
+
+```
+/portfolio all        → A + B + 비교
+/portfolio me         → 내 계좌만
+/portfolio you        → 에이전트 계좌만
+/buy 삼성전자 10주     /buy 고영 100만원     /buy 005930 5
+/sell 삼성전자 5주     /sell 고영 전량
+```
+
+- **보고 항목**: 평가금액, 총수익률, 실현손익, 승률, 최대낙폭(MDD), 같은 기간 KOSPI 수익률과 초과수익, 보유 종목, 거래 내역
+- **설정** (`.claude/scripts/paper_trade_config.json`): 초기 자금 각 1,000만 원, 매수·매도 수수료 0.015%, 매도 세금 0.20%(실제 세율에 맞게 조정), 에이전트 비중은 적극 매수 20% 1회, 분할 매수 10%씩 2회(2차는 `entry_price_2`가 있을 때만), 비중 축소 시 보유분 50% 매도, 진입 조건 유효기간 10거래일
+- **A의 체결 규칙**
+  - 진입: 즉시=다음 거래일 시가 / 지정가=저가가 닿으면 min(시가, 지정가) / 돌파=고가가 닿으면 max(시가, 돌파가). 분석일 당일 봉은 쓰지 않습니다(미래 데이터 방지).
+  - 청산: 시가가 이미 손절가 아래면 시가에 손절, 저가가 손절가에 닿으면 손절가에 손절, 목표가도 같은 방식. **같은 봉에서 손절·목표가 모두 닿으면 손절**로 처리하고, 매수 당일에는 손절만 판정합니다.
+  - 보유 중 새 기록: 매수 계열·관망이면 손절가·목표가를 새 값으로 교체(추가 매수 없음), 비중 축소면 다음 거래일 시가에 절반 매도, 매도면 전량 매도. 새 기록은 같은 종목의 미체결 주문을 대체합니다.
+  - 구조화 실행 계획이 없는 2026-11-08 이전 기록은 "다음 거래일 시가 즉시 매수 + 기준가 대비 목표/손절 %"로 추정하고 `[추정 계획]`으로 표시합니다.
+- **구조화 실행 계획**: `aggressive-strategist`가 출력 끝에 `entry_type`(즉시/지정가/돌파/없음), `entry_price`, `entry_price_2`, `entry_valid_days`, `stop_price`, `target_price` 블록을 내고, `history-writer`가 frontmatter에 옮깁니다. 2026-11-09 이후 기록은 검증 hook이 이 필드들을 필수로 검사합니다(매수 판정이면 손절가·목표가 숫자 필수, 손절가 < 진입가 < 목표가).
+- **가격 캐시 주의**: 네이버 일봉 API는 약 1개월치만 주므로 `portfolio/prices/`에 누적합니다. `/analyze`·`/portfolio`·`/buy`·`/sell` 중 하나를 **한 달에 한 번 이상** 실행해야 공백이 생기지 않습니다. 공백 구간은 주봉으로 근사하고 거래 내역에 `⚠주봉근사`로 표시합니다. KOSPI는 최근 약 120거래일까지 조회됩니다.
+- B의 체결가는 조회 시점의 현재가입니다. 장 마감 중이면 마지막 체결가로 기록하고 그 사실을 알려 줍니다.
+
 ### 5. 특정 시점/기간을 지정하고 싶을 때
 
 각 에이전트는 "최근 3년", "최근 1개월" 같은 상대 기준으로 동작하므로, 특정 주차 전망이 필요하면 기준일을 명시하면 더 정확합니다.
@@ -184,6 +222,12 @@ accuracy-verification으로 삼성전자 과거 판단 정확도 검증해줘
 - `accuracy-verification`은 과거 기록과 실제 가격을 비교하는 **사후 검증**만 수행하며, 새로운 매수/매도 의견을 내지 않습니다.
 
 ## 변경 이력
+
+- **2026-11-09 (8)**
+  - 모의 투자 추가: `/portfolio all|me|you`, `/buy`, `/sell` 커맨드, `.claude/scripts/paper_trade.py` 엔진, `paper_trade_config.json` 설정
+  - `aggressive-strategist`: 출력 끝에 "구조화 실행 계획" 블록(진입 방식·진입가·손절가·목표가) 추가. `history-writer`가 frontmatter에 옮기고, 검증 hook이 2026-11-09 이후 기록에 필수로 검사
+  - `/analyze`: 전략가에게 기준가 후보를 함께 넘기고, 기록 후 가격 캐시 갱신 단계(5-1) 추가
+  - `.gitignore`에 `portfolio/` 추가
 
 - **2026-11-09 (7)**
   - `/review` 커맨드 추가(`.claude/commands/review.md`) + 집계 스크립트(`.claude/scripts/review_aggregate.py`)

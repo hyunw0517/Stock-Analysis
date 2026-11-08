@@ -15,6 +15,9 @@ REQUIRED = [
     "target_return_pct", "stop_loss_pct", "financial_grade", "news_sentiment",
     "industry_outlook", "geopolitical_risk", "technical_signal",
 ]
+# 구조화 실행 계획(모의 투자 엔진용). 이 날짜 이후 분석 기록에만 필수 — 이전 기록은 시뮬레이터가 추정 처리.
+PLAN_REQUIRED = ["entry_type", "stop_price", "target_price"]
+PLAN_SINCE = "2026-11-09"
 ENUMS = {
     "verdict": {"적극 매수", "분할 매수", "관망", "비중 축소", "매도"},
     "financial_grade": {"A", "B", "C", "D", "unknown"},
@@ -22,8 +25,10 @@ ENUMS = {
     "industry_outlook": {"긍정", "중립", "부정", "unknown"},
     "geopolitical_risk": {"긍정", "중립", "부정", "unknown"},
     "technical_signal": {"상승추세전환", "하락추세전환", "상승추세유지", "추세전환진행중", "횡보", "unknown"},
+    "entry_type": {"즉시", "지정가", "돌파", "없음"},
 }
-NUMERIC = ["reference_price", "target_return_pct", "target_return_pct_max", "stop_loss_pct"]
+NUMERIC = ["reference_price", "target_return_pct", "target_return_pct_max", "stop_loss_pct",
+           "entry_price", "entry_price_2", "entry_valid_days", "stop_price", "target_price"]
 NAME_RE = re.compile(r"^(?P<stock>.+)\((?P<date>\d{4}-\d{2}-\d{2})\)\.md$")
 NUM_RE = re.compile(r"^-?\d+(\.\d+)?$")
 
@@ -71,6 +76,11 @@ def validate(path):
         elif fm[key] == "" or fm[key] in ('""', "''"):
             errors.append(f"{key}가 비어 있음 (값을 모르면 unknown으로 기록)")
 
+    if fm.get("analysis_date", "") >= PLAN_SINCE:
+        for key in PLAN_REQUIRED:
+            if key not in fm:
+                errors.append(f"구조화 실행 계획 필드 누락: {key} (aggressive-strategist 출력의 '구조화 실행 계획' 블록에서 옮기십시오)")
+
     for key, allowed in ENUMS.items():
         val = fm.get(key)
         if val and val not in allowed:
@@ -95,6 +105,23 @@ def validate(path):
     if "target_return_pct_max" in nums and "target_return_pct" in nums \
             and nums["target_return_pct_max"] < nums["target_return_pct"]:
         errors.append("target_return_pct_max가 target_return_pct(하한)보다 작음")
+
+    # 구조화 실행 계획(모의 투자 엔진용) 일관성
+    etype = fm.get("entry_type")
+    if etype in ("지정가", "돌파") and "entry_price" not in nums:
+        errors.append(f"entry_type이 {etype}이면 entry_price(숫자)가 필요함")
+    is_new = fm.get("analysis_date", "") >= PLAN_SINCE
+    if is_new and fm.get("verdict") in ("적극 매수", "분할 매수"):
+        if etype == "없음":
+            errors.append("매수 계열 판정인데 entry_type이 없음 — 즉시/지정가/돌파 중 하나여야 함")
+        for k in ("stop_price", "target_price"):
+            if k not in nums:
+                errors.append(f"매수 계열 판정이면 {k}(숫자)가 필요함")
+    base = nums.get("entry_price") or nums.get("reference_price")
+    if base and "stop_price" in nums and nums["stop_price"] >= base:
+        errors.append(f"stop_price({fm['stop_price']})가 진입 기준가({base:.0f})보다 낮아야 함")
+    if base and "target_price" in nums and nums["target_price"] <= base:
+        errors.append(f"target_price({fm['target_price']})가 진입 기준가({base:.0f})보다 높아야 함")
 
     m = NAME_RE.match(os.path.basename(path))
     if m:

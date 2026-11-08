@@ -1,0 +1,13 @@
+{
+  "initial_cash": 10000000,
+  "buy_fee_pct": 0.015,
+  "sell_fee_pct": 0.015,
+  "sell_tax_pct": 0.20,
+  "agent_sizing_pct": {
+    "적극 매수": [20],
+    "분할 매수": [10, 10]
+  },
+  "agent_reduce_fraction": 0.5,
+  "default_entry_valid_days": 10,
+  "_comment": "수수료·세율은 %. sell_tax_pct는 증권거래세+농특세 합계로 가정한 값이니 실제 세율에 맞게 조정하십시오. agent_sizing_pct는 판정별로 초기 자금 대비 차수별 투입 비중(%)이며, 분할 매수의 2차는 entry_price_2가 있을 때만 주문됩니다."
+}

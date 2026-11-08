@@ -37,12 +37,19 @@ news_sentiment: 긍정 | 중립 | 부정 | unknown
 industry_outlook: 긍정 | 중립 | 부정 | unknown
 geopolitical_risk: 긍정 | 중립 | 부정 | unknown
 technical_signal: 상승추세전환 | 하락추세전환 | 상승추세유지 | 추세전환진행중 | 횡보 | unknown
+entry_type: 즉시 | 지정가 | 돌파 | 없음
+entry_price: 1차 진입가(숫자, 원) 또는 unknown
+entry_price_2: 2차 진입가(숫자, 원) 또는 unknown
+entry_valid_days: 진입 조건 유효 거래일 수(정수)
+stop_price: 손절가(숫자, 원) 또는 unknown
+target_price: 목표가(숫자, 원) 또는 unknown
 ---
 ```
 
    **frontmatter 작성 규칙**
    - `geopolitical_risk`, `technical_signal`을 포함해 위 모든 필드를 빠짐없이 기록하십시오. (`target_return_pct_max`만 예외로, 목표 수익률이 범위일 때만 씁니다.)
    - 숫자 필드(`reference_price`, `target_return_pct`, `target_return_pct_max`, `stop_loss_pct`)에는 따옴표, `%`, `원`, `~` 같은 문자를 넣지 말고 숫자만 쓰십시오. 예: 목표 수익률이 "25~30%"라면 `target_return_pct: 25`, `target_return_pct_max: 30`.
+   - `entry_*`, `stop_price`, `target_price`는 `aggressive-strategist` 출력 맨 끝의 **"구조화 실행 계획" 코드 블록 값을 그대로** 옮기십시오. 이 값은 모의 투자 엔진이 체결·청산 판정에 그대로 씁니다. 블록이 없으면 값을 임의로 만들지 말고, **기록을 멈춘 뒤 호출한 쪽에 "구조화 실행 계획 누락"을 보고**하십시오.
    - 손절 라인이 가격대로만 제시됐다면 기준가 대비 %로 환산해 기록하고, 환산할 수 없으면 `unknown`으로 쓰십시오.
 
 4. frontmatter 아래 본문에는 다음을 순서대로 기록하십시오:
