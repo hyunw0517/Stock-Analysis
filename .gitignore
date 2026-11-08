@@ -22,6 +22,9 @@ desktop.ini
 *.log
 *.tmp
 
-# PDF 보고서는 history/*.md 기록으로부터 create-report가 언제든 재생성할 수 있는 산출물입니다.
-# 저장소에 함께 남기고 싶지 않다면 아래 줄의 주석을 해제하세요.
-# report/*.pdf
+# 분석 이력·평가 결과·보고서는 실행 산출물이므로 저장소에서 제외합니다(에이전트 프로그램만 관리).
+# report/fonts/ 의 나눔고딕 폰트는 create-report가 쓰는 프로그램 자원이라 예외로 남깁니다.
+history/
+review/
+report/*
+!report/fonts/
