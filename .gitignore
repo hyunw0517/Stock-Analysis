@@ -1,0 +1,27 @@
+# Python (naverstock-web-api 스킬 스크립트 실행 시 생성됨)
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 에디터
+.idea/
+*.swp
+*.swo
+*~
+
+# Claude Code 로컬 전용 설정(기기별 권한 오버라이드, 공유 금지)
+.claude/settings.local.json
+
+# 임시/로그 파일
+*.log
+*.tmp
+
+# PDF 보고서는 history/*.md 기록으로부터 create-report가 언제든 재생성할 수 있는 산출물입니다.
+# 저장소에 함께 남기고 싶지 않다면 아래 줄의 주석을 해제하세요.
+# report/*.pdf
