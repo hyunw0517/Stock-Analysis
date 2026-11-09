@@ -144,6 +144,7 @@ create-report로 2026-11-09 기록 PDF 보고서 만들어줘
 - 해당 날짜의 기록이 `history/`에 없으면 "해당 날짜의 기록이 없습니다"라고 보고하고 종료합니다.
 - `./report/fonts/NanumGothic.ttf`(및 Bold/ExtraBold)를 `@font-face`로 PDF에 직접 임베드합니다. 혹시 이 폴더가 비어 있으면 `reference/fonts/` → 시스템 폰트 순으로 찾고, 그래도 없으면 대체 폰트(맑은 고딕)로 렌더링되었다고 완료 보고 시 명시합니다.
 - PDF 변환은 `pandoc` → `wkhtmltopdf` → Edge/Chrome 헤드리스 → Python `weasyprint` 순서로 사용 가능한 도구를 찾아 시도하며, 모두 실패하면 HTML 파일만 남기고 실패 사실을 보고합니다.
+- 변환용 중간 HTML(폰트 임베드로 10MB 이상)은 PDF 생성이 확인되면 자동 삭제되고, 변환에 실패했을 때만 남습니다.
 - 결과물은 `./report/report(YYYY-MM-DD).pdf`에 저장됩니다. 같은 이름의 파일이 이미 있으면 덮어쓰지 않고 먼저 확인을 요청합니다.
 
 ### 4. 정확도 검증 (`accuracy-verification`, 독립 호출)
