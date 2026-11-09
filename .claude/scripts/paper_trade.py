@@ -7,8 +7,9 @@
 사용:
   py .claude/scripts/paper_trade.py update-prices
   py .claude/scripts/paper_trade.py quote --query 삼성전자
-  py .claude/scripts/paper_trade.py buy  --query 삼성전자 (--qty 10 | --amount 1000000)
-  py .claude/scripts/paper_trade.py sell --query 삼성전자 (--qty 10 | --all)
+  py .claude/scripts/paper_trade.py buy  --query 삼성전자 (--qty 10 | --amount 1000000) [--price 70000]
+  py .claude/scripts/paper_trade.py sell --query 삼성전자 (--qty 10 | --all) [--price 72000]
+  (--price 생략 시 조회 시점 현재가로 체결)
   py .claude/scripts/paper_trade.py report --account all|me|you [--no-update]
 
 가격 데이터는 .claude/skills/naverstock-web-api 스킬(읽기 전용)을 호출하며,
@@ -461,10 +462,19 @@ def replay_me(cfg, led):
 def cmd_trade(args, side):
     cfg = config()
     code, name = resolve(args.query)
-    q = quote(code)
+    manual = args.price is not None
+    if manual and args.price <= 0:
+        die("가격(--price)은 0보다 커야 합니다.", 2)
+    try:
+        q = quote(code)
+    except Exception as e:  # noqa: BLE001  지정가가 있으면 시세 조회 실패해도 기록 가능
+        if not manual:
+            raise
+        q = {"code": code, "name": name, "price": None, "market_status": None, "session": None, "trade_time": None}
+        out(f"참고: 현재가 조회 실패({e}) — 지정한 가격으로만 기록합니다.")
     led = load_me(cfg)
     acct, _ = replay_me(cfg, led)
-    price = q["price"]
+    price = float(args.price) if manual else q["price"]
     if side == "매수":
         if args.qty:
             qty = args.qty
@@ -489,20 +499,25 @@ def cmd_trade(args, side):
             die(f"보유 수량({held}주)보다 많이 팔 수 없습니다.", 2)
         t = acct.sell(today(), code, qty, price, "수동 매도")
     t.update({"recorded_at": dt.datetime.now().isoformat(timespec="seconds"),
-              "market_status": q["market_status"], "session": q["session"], "quote_time": q["trade_time"]})
+              "market_status": q["market_status"], "session": q["session"], "quote_time": q["trade_time"],
+              "price_source": "지정가" if manual else "현재가", "quote_price": q["price"]})
     led["trades"].append({k: v for k, v in t.items() if k not in ("approx",)})
     save_json(ME_LEDGER, led)
     try:
         update_prices([code, "KOSPI"], quiet=True)
     except Exception:  # noqa: BLE001
         pass
-    closed = q["market_status"] != "OPEN"
-    out(f"[모의 {side}] {q['name']}({code}) {qty}주 × {won(price)}원 = {won(qty * price)}원"
+    closed = not manual and q["market_status"] != "OPEN"
+    out(f"[모의 {side}{' · 지정가' if manual else ''}] {q['name']}({code}) {qty}주 × {won(price)}원 = {won(qty * price)}원"
         f" | 수수료 {won(t['fee'])}원" + (f" 세금 {won(t['tax'])}원" if t["tax"] else "")
         + (f" | 실현손익 {won(t['pnl'])}원 ({t['ret_pct']:+.2f}%)" if side == "매도" else "")
         + f" | 남은 현금 {won(acct.cash)}원")
     if closed:
         out(f"참고: 시장 상태 {q['market_status']}({q['session']}) — 장중이 아니므로 마지막 체결가로 기록했습니다.")
+    if manual and q["price"]:
+        diff = (price / q["price"] - 1) * 100
+        out(f"참고: 지정한 가격으로 기록했습니다(조회 시점 현재가 {won(q['price'])}원 대비 {diff:+.2f}%). "
+            "실제 체결 가능 여부는 확인하지 않습니다.")
 
 
 # ---------------------------------------------------------------- report
@@ -617,6 +632,7 @@ def main():
         p = sub.add_parser(name)
         p.add_argument("--query", required=True)
         p.add_argument("--qty", type=int)
+        p.add_argument("--price", type=float, help="체결가 지정(원). 생략하면 현재가")
         if name == "buy":
             p.add_argument("--amount", type=float)
         else:
