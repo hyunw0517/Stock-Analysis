@@ -24,7 +24,8 @@ desktop.ini
 
 # 분석 이력·평가 결과·보고서는 실행 산출물이므로 저장소에서 제외합니다(에이전트 프로그램만 관리).
 # report/fonts/ 의 나눔고딕 폰트는 create-report가 쓰는 프로그램 자원이라 예외로 남깁니다.
-history/
+history/*
+!history/.gitkeep
 review/
 portfolio/
 report/*
