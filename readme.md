@@ -7,25 +7,20 @@
 ## 설치 및 요구 사항
 
 1. **Claude Code** (CLI, 데스크톱 앱 또는 IDE 확장)
-2. **Python 3.10+** — 가격 조회 스킬, 모의 투자 엔진, 기록 검증 hook이 사용합니다. 표준 라이브러리만 쓰므로 추가 패키지 설치는 필요 없습니다.
-3. 저장소 받기
-   ```bash
-   git clone https://github.com/hyunw0517/Stock-Analysis.git
-   cd Stock-Analysis
-   ```
+2. **Python 3.14** — 가격 조회 스킬, 모의 투자 엔진, 기록 검증 hook이 사용합니다. 포함된 `naverstock-web-api` 스킬이 Python 3.14만 지원·검증합니다. 표준 라이브러리만 쓰므로 추가 패키지 설치는 필요 없습니다.
+3. 저장소 받기 — `git clone https://github.com/hyunw0517/Stock-Analysis.git` 또는 GitHub 페이지의 **Code → Download ZIP**
 4. Claude Code에서 이 폴더를 열고 `/analyze 삼성전자`처럼 실행합니다.
 
 ### Python 실행 명령 (`py`) 관련
 
 에이전트·커맨드·hook(`.claude/settings.json`)은 Python을 **`py`** 명령으로 호출합니다(Windows의 Python Launcher 기준).
 
-- **Windows**: python.org 설치본에 `py`가 포함되어 있어 그대로 동작합니다.
-- **macOS / Linux**: `py` 명령이 없으므로 아래 중 하나를 선택하세요.
-  - `.claude/` 아래 파일의 `py `를 `python3 `로 일괄 치환
-    ```bash
-    grep -rl '\bpy ' .claude/agents .claude/commands .claude/settings.json | xargs sed -i.bak 's/\bpy /python3 /g'
-    ```
-  - 또는 PATH에 `py` → `python3` 심볼릭 링크를 만들기 (`ln -s "$(command -v python3)" ~/.local/bin/py`)
+- **Windows**: python.org 설치본에 `py`가 포함되어 있어 그대로 동작합니다. 셸(PowerShell / Git Bash)에 관계없이 동작합니다. hook은 셸을 거치지 않는 exec 형식(`command` + `args`)으로 등록되어 있습니다.
+- **macOS / Linux**: `py` 명령이 없으므로 PATH에 `py` → `python3` 링크를 만드세요. 파일을 고칠 필요가 없습니다.
+  ```bash
+  mkdir -p ~/.local/bin && ln -s "$(command -v python3)" ~/.local/bin/py   # ~/.local/bin 이 PATH에 있어야 합니다
+  py --version   # Python 3.14.x 확인
+  ```
 
 ### PDF 보고서 (선택)
 
@@ -63,7 +58,8 @@ stock/
 │  └─ portfolio(YYYY-MM-DD)-계좌.md  # /portfolio 실행 결과
 ├─ report/           # report(YYYY-MM-DD).pdf 종합 보고서 (create-report가 생성)
 │  └─ fonts/         # NanumGothic.ttf 등 PDF 임베드용 나눔고딕 폰트 파일
-├─ guide.pdf         # 사용 가이드
+├─ guide.pdf         # 사용 가이드 (원본: docs/guide.html)
+├─ docs/guide.html   # guide.pdf 원본 — 수정 후 Edge/Chrome 헤드리스 --print-to-pdf 로 다시 생성
 ├─ LICENSE
 └─ readme.md
 ```

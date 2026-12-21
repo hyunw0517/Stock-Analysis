@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>주식 분석 에이전트 사용 가이드</title>
+<style>
+@page { size: 1280px 720px; margin: 0; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { font-family: "Malgun Gothic", "맑은 고딕", "Apple SD Gothic Neo", sans-serif; color: #1e2433; }
+.slide { width: 1280px; height: 720px; position: relative; padding: 66px 80px 0; overflow: hidden; page-break-after: always; background: #fff; }
+.slide:last-child { page-break-after: auto; }
+.eyebrow { color: #2170e4; font-weight: 700; font-size: 16px; letter-spacing: .5px; }
+h1 { font-size: 46px; font-weight: 800; margin: 10px 0 24px; letter-spacing: -.5px; }
+.foot { position: absolute; left: 80px; right: 80px; bottom: 28px; display: flex; justify-content: space-between; color: #6b7385; font-size: 13px; }
+code, .mono { font-family: Consolas, "D2Coding", monospace; }
+code.k { background: #f1f3f8; border: 1px solid #dfe3eb; border-radius: 5px; padding: 1px 7px; font-size: .92em; }
+.card { background: #f4f5f9; border: 1px solid #e1e4ec; border-radius: 14px; padding: 24px; }
+.note { border-radius: 10px; padding: 16px 22px; font-size: 17px; line-height: 1.6; border-left: 5px solid; }
+.note.info { background: #e8f0fc; border-color: #2170e4; }
+.note.warn { background: #fff3df; border-color: #b26a00; }
+.codebox { background: #1e2433; color: #8fbef8; border-radius: 14px; padding: 22px 26px; font-family: Consolas, "D2Coding", monospace; font-size: 18px; line-height: 1.95; }
+.codebox .dim { color: #8b93a6; font-family: "Malgun Gothic", sans-serif; font-size: 15px; }
+table { width: 100%; border-collapse: collapse; font-size: 17px; }
+th { background: #f4f5f9; text-align: left; color: #5a6275; font-size: 15px; padding: 13px 14px; border-bottom: 1px solid #d9dde6; }
+td { padding: 13px 14px;}
+.tight td, .tight th { padding: 9px 14px; }
+td { border-bottom: 1px solid #d9dde6; }
+td.b { font-weight: 700; }
+.row { display: flex; gap: 20px; }
+.row > * { flex: 1; }
+ul.dots { padding-left: 22px; font-size: 17px; line-height: 1.75; }
+.num { display: inline-flex; width: 34px; height: 34px; border-radius: 50%; background: #2170e4; color: #fff; font-weight: 700; align-items: center; justify-content: center; font-size: 16px; flex: none; }
+
+/* cover */
+.cover { background: #1e2433; color: #fff; padding: 0 80px; display: flex; flex-direction: column; justify-content: center; }
+.cover .eyebrow { color: #7fb3f5; }
+.cover h1 { font-size: 60px; line-height: 1.32; margin: 22px 0 26px; }
+.cover p { font-size: 21px; line-height: 1.75; color: #c6cbd6; }
+.cover .foot { color: #8b93a6; }
+
+/* p2 */
+.experts { display: flex; gap: 20px; }
+.experts .card { flex: 1; text-align: center; padding: 22px 10px; }
+.experts .ic { font-family: "Segoe UI Emoji", sans-serif; font-size: 28px; }
+.experts b { display: block; font-size: 18px; margin: 8px 0 4px; }
+.experts span { font-size: 14.5px; color: #4a5266; line-height: 1.6; }
+.arrow { text-align: center; font-size: 26px; color: #4a5266; margin: 16px 0 12px; }
+.final { background: #2170e4; color: #fff; border-radius: 14px; text-align: center; padding: 22px; }
+.final b { font-size: 22px; display: block; margin-bottom: 6px; }
+.final span { font-size: 17px; opacity: .92; }
+
+/* p3 */
+.step3 .card h3 { font-size: 20px; margin: 18px 0 14px; }
+.step3 .card p { font-size: 16px; line-height: 1.65; margin-bottom: 8px; }
+.red { color: #d33; font-weight: 700; }
+.gray { color: #6b7385; }
+
+/* p4 */
+.steps li { list-style: none; display: flex; align-items: center; gap: 14px; font-size: 20px; margin-bottom: 22px; }
+
+/* p5 */
+.flow { display: flex; align-items: center; gap: 6px; }
+.flow .card { flex: 1; text-align: center; padding: 16px 6px; font-size: 15px; line-height: 1.5; }
+.flow .card b { display: block; font-size: 16px; }
+.flow i { font-style: normal; color: #6b7385; }
+
+/* p6 */
+.pill { display: inline-block; color: #fff; font-weight: 700; font-size: 15px; border-radius: 20px; padding: 5px 14px; margin-right: 8px; }
+
+/* p9 */
+.cmd3 .card h3 { font-size: 19px; margin-bottom: 14px; }
+.cmd3 .codebox { font-size: 15.5px; padding: 14px 18px; line-height: 2; color: #c6cbd6; }
+.cmd3 .card p { font-size: 15.5px; color: #4a5266; margin-top: 14px; line-height: 1.6; }
+
+/* p12 */
+.warns .card h3 { font-size: 20px; margin-bottom: 10px; }
+.warns .card h3 .ic { font-family: "Segoe UI Emoji", sans-serif; margin-right: 6px; }
+.warns .card p { font-size: 16.5px; line-height: 1.65; color: #343b4d; }
+</style>
+</head>
+<body>
+
+<!-- 1 -->
+<section class="slide cover">
+  <div class="eyebrow">Claude Code 사용자를 위한 사용 가이드</div>
+  <h1>AI 전문가 팀이 분석하는<br>주식 분석 에이전트</h1>
+  <p>종목 이름 하나만 입력하면, 다섯 명의 AI 분석가와 한 명의 전략가가<br>재무·뉴스·산업·거시·차트를 나눠 분석하고 투자 판단을 정리해 줍니다.</p>
+  <div class="foot"><span>설치부터 모의투자까지</span><span>2026-12-21</span></div>
+</section>
+
+<!-- 2 -->
+<section class="slide">
+  <div class="eyebrow">한눈에 보기</div>
+  <h1>이 도구는 이렇게 동작합니다</h1>
+  <div class="experts">
+    <div class="card"><div class="ic">📊</div><b>재무 분석가</b><span>매출·이익률·PER·부채비율<br>→ A~D 등급</span></div>
+    <div class="card"><div class="ic">📰</div><b>뉴스 분석가</b><span>최근 1개월 종목 뉴스<br>→ 긍정/중립/부정</span></div>
+    <div class="card"><div class="ic">🏭</div><b>산업 연구원</b><span>업종 동향·경쟁사·규제<br>→ 업종 전망</span></div>
+    <div class="card"><div class="ic">🌍</div><b>지정학/매크로</b><span>전쟁·선거·환율·금리<br>→ 간접 영향</span></div>
+    <div class="card"><div class="ic">📈</div><b>기술적 분석가</b><span>차트·거래량·이동평균선<br>→ 추세 신호</span></div>
+  </div>
+  <div class="arrow">▼ 다섯 명의 분석을 모아서</div>
+  <div class="final"><b>공격적 전략가의 최종 판단</b><span>적극 매수 · 분할 매수 · 관망 · 비중 축소 · 매도 + 목표 수익률 · 손절 라인 · 진입 타이밍</span></div>
+  <p style="font-size:17px;color:#4a5266;margin-top:22px">판단 결과는 자동으로 기록되고, 나중에 실제 주가와 비교해 적중률을 검증합니다. 검증 결과는 다음 판단에 다시 반영됩니다.</p>
+  <div class="foot"><span>주식 분석 에이전트 사용 가이드</span><span>2</span></div>
+</section>
+
+<!-- 3 -->
+<section class="slide step3">
+  <div class="eyebrow">STEP 1 · 준비물</div>
+  <h1>설치할 것은 세 가지뿐입니다</h1>
+  <div class="row">
+    <div class="card"><span class="num">1</span><h3>Python 3.14</h3>
+      <p>python.org → Downloads에서 설치</p>
+      <p class="red">Windows: 설치 첫 화면에서<br>“Add python.exe to PATH” 체크</p>
+      <p class="gray">가격 조회·모의투자 계산·기록 검증에 쓰입니다.</p></div>
+    <div class="card"><span class="num">2</span><h3>Claude Code</h3>
+      <p>claude.ai/download에서 데스크톱 앱 설치<br>(CLI·VS Code 확장도 가능)</p>
+      <p>Claude 구독 계정으로 로그인</p>
+      <p class="gray">Pro 이상 구독에 Claude Code가 포함되어 있습니다.</p></div>
+    <div class="card"><span class="num">3</span><h3>프로젝트 폴더</h3>
+      <p>GitHub 저장소에서 <b>Code → Download ZIP</b> 후 압축 풀기 (또는 <code class="k">git clone</code>)</p>
+      <p>폴더 안에 <code class="k">.claude</code> 폴더가 있어야 합니다. (숨김 폴더일 수 있어요)</p></div>
+  </div>
+  <div class="note warn" style="margin-top:22px">Windows 기준 안내입니다. Mac/Linux에는 <code class="k">py</code> 명령이 없으니, README의 <b>“Python 실행 명령”</b> 안내대로 <code class="k">py</code> → <code class="k">python3</code> 링크를 먼저 만들어 주세요.</div>
+  <div class="foot"><span>주식 분석 에이전트 사용 가이드</span><span>3</span></div>
+</section>
+
+<!-- 4 -->
+<section class="slide">
+  <div class="eyebrow">STEP 2 · 시작하기</div>
+  <h1>앱에서 폴더를 열면 준비 끝</h1>
+  <div class="row" style="gap:50px">
+    <ul class="steps">
+      <li><span class="num">1</span>Claude 데스크톱 앱 실행</li>
+      <li><span class="num">2</span>상단의 <b>Code</b> 탭 선택</li>
+      <li><span class="num">3</span>받은 프로젝트 폴더 선택</li>
+      <li><span class="num">4</span>입력창에 명령어 입력 후 Enter</li>
+    </ul>
+    <div>
+      <div class="note info"><b>“실행해도 될까요?” 창이 뜨면</b><br>이 도구가 웹 검색이나 가격 조회 스크립트를 실행하려는 것입니다. <b>허용</b>을 눌러 주세요. 실제 주문이나 계좌 접근 기능은 없고, 읽기 전용입니다.</div>
+      <div class="note warn" style="margin-top:20px"><b>명령어가 안 먹힐 때</b><br>앱(대화)을 새로 시작하세요. 명령어와 에이전트는 대화를 시작할 때 불러옵니다.</div>
+    </div>
+  </div>
+  <div class="foot"><span>주식 분석 에이전트 사용 가이드</span><span>4</span></div>
+</section>
+
+<!-- 5 -->
+<section class="slide">
+  <div class="eyebrow">핵심 기능 · 가장 많이 쓰는 명령어</div>
+  <h1><code class="k" style="font-weight:400">/analyze</code> 종목 분석</h1>
+  <div class="codebox">/analyze 삼성전자<br>/analyze SK하이닉스 2026년 11월 둘째주 기준 <span class="dim">← 기준일을 지정하면 더 정확합니다</span></div>
+  <p style="font-size:16px;color:#4a5266;margin:22px 0 12px">입력 후 자동으로 진행되는 순서</p>
+  <div class="flow">
+    <div class="card"><b>① 기준일</b>분석 날짜 확정</div><i>›</i>
+    <div class="card"><b>② 5명 분석</b>동시에 조사</div><i>›</i>
+    <div class="card"><b>③ 종합 판단</b>전략가가 결론</div><i>›</i>
+    <div class="card"><b>④ 기준가</b>분석 시점 주가</div><i>›</i>
+    <div class="card"><b>⑤ 기록</b>history에 저장</div><i>›</i>
+    <div class="card"><b>⑥ 요약 보고</b>결과 정리</div><i>›</i>
+    <div class="card"><b>⑦ PDF?</b>Y 입력 시 보고서</div>
+  </div>
+  <div class="note info" style="margin-top:26px">한 번 분석에 수 분이 걸립니다. 마지막에 <b>“PDF 보고서를 만들까요? (Y/N)”</b>라고 물으면 <code class="k">Y</code> 또는 <code class="k">N</code>을 입력하세요.</div>
+  <div class="foot"><span>주식 분석 에이전트 사용 가이드</span><span>5</span></div>
+</section>
+
+<!-- 6 -->
+<section class="slide">
+  <div class="eyebrow">결과 읽는 법</div>
+  <h1>최종 판단은 5단계로 나옵니다</h1>
+  <div style="margin-bottom:24px">
+    <span class="pill" style="background:#c62828">적극 매수</span><span class="pill" style="background:#e57373">분할 매수</span><span class="pill" style="background:#8a92a6">관망</span><span class="pill" style="background:#64a0e0">비중 축소</span><span class="pill" style="background:#1e5fb8">매도</span>
+  </div>
+  <table>
+    <tr><th style="width:24%">항목</th><th>의미</th></tr>
+    <tr><td class="b">목표 수익률</td><td>이 정도 오르면 이익을 실현하라는 기준 (예: 25~30%)</td></tr>
+    <tr><td class="b">손절 라인</td><td>이만큼 떨어지면 손실을 끊으라는 기준 (예: -15%)</td></tr>
+    <tr><td class="b">진입 타이밍</td><td>즉시 매수 / 특정 가격까지 내려오면 매수 / 특정 가격을 넘으면 매수</td></tr>
+    <tr><td class="b">전문가별 신호</td><td>재무 등급(A~D), 뉴스·산업·거시(긍정/중립/부정), 차트(추세전환 등)</td></tr>
+    <tr><td class="b">과거 판단 피드백</td><td>예전 판단의 적중 여부를 보고 목표·손절을 어떻게 보정했는지</td></tr>
+  </table>
+  <div class="note warn" style="margin-top:24px">“공격적 성향” 전략가의 한 가지 관점일 뿐입니다. <b>실제 투자 판단과 책임은 본인에게 있습니다.</b></div>
+  <div class="foot"><span>주식 분석 에이전트 사용 가이드</span><span>6</span></div>
+</section>
+
+<!-- 7 -->
+<section class="slide">
+  <div class="eyebrow">다른 사용법</div>
+  <h1>전문가 한 명에게만 물어볼 수도 있어요</h1>
+  <p style="font-size:19px;color:#4a5266;margin:-8px 0 18px">평소 말하듯 입력하면 됩니다. 전체 분석보다 빠르고 사용량도 적게 듭니다.</p>
+  <div class="codebox" style="font-size:16.5px;line-height:1.85">financial-analyst로 삼성전자 재무 분석해줘<br>news-analyst로 카카오 최근 한 달 뉴스 심리 분석해줘<br>technical-analyst로 LS ELECTRIC 차트 흐름 봐줘</div>
+  <table class="tight" style="margin-top:14px;font-size:16px">
+    <tr><th style="width:40%">이름</th><th>담당</th></tr>
+    <tr><td><code class="k">financial-analyst</code></td><td>재무제표·밸류에이션</td></tr>
+    <tr><td><code class="k">news-analyst</code></td><td>종목 직접 뉴스의 호재/악재</td></tr>
+    <tr><td><code class="k">industry-researcher</code></td><td>업종 트렌드·경쟁사·규제</td></tr>
+    <tr><td><code class="k">geopolitical-analyst</code></td><td>전쟁·선거·환율·금리 등 거시 이슈</td></tr>
+    <tr><td><code class="k">technical-analyst</code></td><td>차트 패턴 (신고가 함정, 쌍봉, 추세전환)</td></tr>
+  </table>
+  <div class="foot"><span>주식 분석 에이전트 사용 가이드</span><span>7</span></div>
+</section>
+
+<!-- 8 -->
+<section class="slide">
+  <div class="eyebrow">모의 투자</div>
+  <h1>AI와 나, 두 계좌로 수익률 대결</h1>
+  <div class="row">
+    <div class="card" style="padding:26px 28px"><h3 style="font-size:24px;margin-bottom:12px">A. 에이전트 계좌 <span class="gray" style="font-weight:400">(you)</span></h3>
+      <ul class="dots"><li>AI 전략가의 판단대로 <b>자동으로</b> 사고팝니다</li><li>분석 기록의 진입가·손절가·목표가를 실제 주가에 대입해 계산</li><li>사용자가 할 일은 없습니다</li></ul></div>
+    <div class="card" style="padding:26px 28px"><h3 style="font-size:24px;margin-bottom:12px">B. 내 계좌 <span class="gray" style="font-weight:400">(me)</span></h3>
+      <ul class="dots"><li>내가 <code class="k">/buy</code>, <code class="k">/sell</code>로 <b>직접</b> 매매</li><li>입력한 순간의 현재가로 체결 기록</li><li>장이 닫혀 있으면 마지막 체결가로 기록</li></ul></div>
+  </div>
+  <div class="row" style="margin-top:26px">
+    <div class="note info"><b>초기 자금</b><br>각 계좌 1,000만 원</div>
+    <div class="note info"><b>수수료·세금</b><br>매매 수수료 0.015%, 매도세 0.20%</div>
+    <div class="note info"><b>실제 돈 아님</b><br>시세 조회만 하고 주문은 없음</div>
+  </div>
+  <div class="foot"><span>주식 분석 에이전트 사용 가이드</span><span>8</span></div>
+</section>
+
+<!-- 9 -->
+<section class="slide">
+  <div class="eyebrow">모의 투자 명령어</div>
+  <h1>사고, 팔고, 확인하기</h1>
+  <div class="row cmd3">
+    <div class="card"><h3><code class="k" style="font-weight:400">/buy</code> 매수</h3><div class="codebox">/buy 삼성전자 10주<br>/buy 고영 100만원<br>/buy 005930 5</div><p>수량, 금액, 종목코드 모두 가능. 가격을 붙이면 지정가로 기록</p></div>
+    <div class="card"><h3><code class="k" style="font-weight:400">/sell</code> 매도</h3><div class="codebox">/sell 삼성전자 5주<br>/sell 고영 전량</div><p>“전량”이라고 쓰면 보유분을 모두 팝니다</p></div>
+    <div class="card"><h3><code class="k" style="font-weight:400">/portfolio</code> 현황</h3><div class="codebox">/portfolio all<br>/portfolio me<br>/portfolio you</div><p>all = 둘 다 비교, me = 내 계좌, you = AI 계좌</p></div>
+  </div>
+  <p style="font-size:18px;margin:20px 0 14px">현황에서 보여주는 것: 평가금액, 총수익률, 실현손익, 승률, 최대낙폭, <b>같은 기간 KOSPI 대비 초과수익</b>, 보유 종목, 거래 내역</p>
+  <div class="note warn">네이버 주가 데이터는 약 1개월치만 제공됩니다. 위 명령어나 <code class="k">/analyze</code>를 <b>한 달에 한 번 이상</b> 실행해야 가격 기록에 빈 구간이 생기지 않습니다.</div>
+  <div class="foot"><span>주식 분석 에이전트 사용 가이드</span><span>9</span></div>
+</section>
+
+<!-- 10 -->
+<section class="slide">
+  <div class="eyebrow">AI 판단 채점</div>
+  <h1>기록이 쌓이면 적중률을 확인하세요</h1>
+  <div class="row" style="gap:28px">
+    <div><h3 style="font-size:22px;margin-bottom:14px">전체 평가 <code class="k" style="font-weight:400">/review</code></h3>
+      <div class="codebox">/review <span class="dim">전체 기간</span><br>/review 2026-11 <span class="dim">11월 기록만</span><br>/review 2026-11-01~2026-11-30</div>
+      <p style="font-size:17px;line-height:1.65;margin-top:16px">분석한 모든 종목을 실제 주가와 비교해 판정별·전문가별 적중률, 목표 도달률, 손절 터치율을 정리합니다.</p></div>
+    <div><h3 style="font-size:22px;margin-bottom:14px">종목 하나만 검증</h3>
+      <div class="codebox">accuracy-verification으로<br>삼성전자 과거 판단 정확도 검증해줘</div>
+      <p style="font-size:17px;line-height:1.65;margin-top:16px">결과는 <code class="k">review</code> 폴더에 저장되고, 전략가는 다음 분석 때 이 결과를 읽고 목표·손절을 보정합니다.</p></div>
+  </div>
+  <div class="note info" style="margin-top:24px"><b>언제 실행하나요?</b> 기록이 한 달쯤 쌓인 뒤가 좋습니다. 분석한 지 2주가 안 된 기록은 “검증 보류”로 빠지고, 채점 대상이 10건 미만이면 결과에 “표본 부족, 잠정”이 붙습니다.</div>
+  <div class="foot"><span>주식 분석 에이전트 사용 가이드</span><span>10</span></div>
+</section>
+
+<!-- 11 -->
+<section class="slide">
+  <div class="eyebrow">결과물은 어디에?</div>
+  <h1>폴더별로 자동 저장됩니다</h1>
+  <table class="tight">
+    <tr><th style="width:26%">폴더</th><th style="width:42%">들어 있는 것</th><th>예시</th></tr>
+    <tr><td><code class="k">history</code></td><td>종목별 분석 판단 기록</td><td class="gray">삼성전자(2026-11-09).md</td></tr>
+    <tr><td><code class="k">report</code></td><td>PDF 종합 보고서</td><td class="gray">report(2026-11-09).pdf</td></tr>
+    <tr><td><code class="k">review</code></td><td>적중률 검증·전체 평가</td><td class="gray">review(2026-12-09).md</td></tr>
+    <tr><td><code class="k">portfolio</code></td><td>모의투자 장부·현황</td><td class="gray">portfolio(2026-11-09)-me.md</td></tr>
+  </table>
+  <p style="font-size:15.5px;color:#4a5266;margin-top:10px">처음 받은 저장소에는 이 폴더들이 비어 있습니다. 내 분석 결과는 내 PC에만 쌓이고, Git에는 올라가지 않습니다.</p>
+  <div class="row" style="margin-top:14px">
+    <div class="card" style="padding:18px 24px"><h3 style="font-size:19px;margin-bottom:10px">PDF 보고서 따로 만들기</h3><div class="codebox" style="font-size:15.5px;padding:14px 20px;color:#c6cbd6">create-report로 2026-11-09 기록<br>PDF 보고서 만들어줘</div></div>
+    <div class="card" style="padding:18px 24px"><h3 style="font-size:19px;margin-bottom:10px">.md 파일 보는 법</h3><p style="font-size:17px;line-height:1.65">메모장으로 열어도 되고, Claude에게 <b>“삼성전자 최근 기록 요약해줘”</b>라고 물어봐도 됩니다.</p></div>
+  </div>
+  <div class="foot"><span>주식 분석 에이전트 사용 가이드</span><span>11</span></div>
+</section>
+
+<!-- 12 -->
+<section class="slide warns">
+  <div class="eyebrow">꼭 알아두세요</div>
+  <h1>사용 전 주의사항</h1>
+  <div class="row" style="margin-bottom:20px">
+    <div class="card"><h3><span class="ic">⏳</span>사용량 한도</h3><p><code class="k">/analyze</code> 한 번에 AI 분석가 여러 명이 동시에 일합니다. Pro 요금제에서는 하루 1~3종목 정도가 적당합니다. 한도에 걸리면 몇 시간 뒤 다시 쓸 수 있습니다.</p></div>
+    <div class="card"><h3><span class="ic">⚖️</span>투자 책임</h3><p>AI의 판단은 참고 자료일 뿐 투자 권유가 아닙니다. 실제 매매 결정과 책임은 본인에게 있습니다.</p></div>
+  </div>
+  <div class="row">
+    <div class="card"><h3><span class="ic">📅</span>데이터 기준일</h3><p>재무·뉴스는 웹 검색 시점의 정보입니다. 결과에 표시된 데이터 기준일을 함께 확인하세요.</p></div>
+    <div class="card"><h3><span class="ic">🔌</span>비공식 데이터</h3><p>주가는 네이버증권의 비공식 공개 API로 조회합니다. 사이트 변경 시 일시적으로 조회가 안 될 수 있습니다.</p></div>
+  </div>
+  <div class="foot"><span>주식 분석 에이전트 사용 가이드</span><span>12</span></div>
+</section>
+
+<!-- 13 -->
+<section class="slide">
+  <div class="eyebrow">한 장 요약</div>
+  <h1>명령어 모음</h1>
+  <table class="tight" style="font-size:16px">
+    <tr><th style="width:46%">입력</th><th>하는 일</th></tr>
+    <tr><td><code class="k">/analyze 종목명</code></td><td>5명 분석 → 최종 판단 → 기록 (가장 많이 사용)</td></tr>
+    <tr><td><code class="k">/buy 종목명 10주</code> · <code class="k">/buy 종목명 100만원</code></td><td>내 모의 계좌에서 매수</td></tr>
+    <tr><td><code class="k">/sell 종목명 5주</code> · <code class="k">/sell 종목명 전량</code></td><td>내 모의 계좌에서 매도</td></tr>
+    <tr><td><code class="k">/portfolio all</code> · <code class="k">me</code> · <code class="k">you</code></td><td>모의투자 현황 (AI vs 나)</td></tr>
+    <tr><td><code class="k">/review</code> · <code class="k">/review 2026-11</code></td><td>지금까지 판단의 적중률 평가</td></tr>
+    <tr><td><code class="k">financial-analyst로 ○○ 분석해줘</code></td><td>전문가 한 명만 호출</td></tr>
+    <tr><td><code class="k">create-report로 날짜 PDF 만들어줘</code></td><td>해당 날짜 기록을 PDF 보고서로</td></tr>
+  </table>
+  <div class="note info" style="margin-top:16px;font-size:16px">모르는 게 있으면 그냥 한국어로 물어보세요. 예: <b>“이 폴더에서 뭘 할 수 있어?”</b>, <b>“내 모의투자 수익률 어때?”</b></div>
+  <p style="font-size:14px;color:#6b7385;margin-top:10px">저장소: github.com/hyunw0517/Stock-Analysis · MIT License · 자세한 설정은 README 참고</p>
+  <div class="foot"><span>주식 분석 에이전트 사용 가이드</span><span>13</span></div>
+</section>
+
+</body>
+</html>

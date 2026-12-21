@@ -6,7 +6,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "py \"$CLAUDE_PROJECT_DIR/.claude/hooks/validate_history.py\""
+            "command": "py",
+            "args": ["${CLAUDE_PROJECT_DIR}/.claude/hooks/validate_history.py"]
           }
         ]
       }
