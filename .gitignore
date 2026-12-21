@@ -29,3 +29,6 @@ review/
 portfolio/
 report/*
 !report/fonts/
+
+# 외부 차트 교육 자료(재배포 권한 없음) — 로컬 참고용으로만 보관
+reference/

@@ -1,6 +1,35 @@
 # 주식 분석 에이전트 (프로젝트 전용)
 
-이 프로젝트(`D:\VScode_Workspace\stock`)에만 적용되는 Claude Code 서브에이전트 9개를 `.claude/agents/`에, 전체 파이프라인을 한 번에 실행하는 슬래시 커맨드 `/analyze`를 `.claude/commands/`에 정의해 두었습니다. 다른 프로젝트에는 영향을 주지 않습니다.
+이 저장소를 연 Claude Code 세션에만 적용되는 서브에이전트 9개를 `.claude/agents/`에, 전체 파이프라인을 한 번에 실행하는 슬래시 커맨드 `/analyze` 등을 `.claude/commands/`에 정의해 두었습니다. 다른 프로젝트에는 영향을 주지 않습니다.
+
+> ⚠️ 이 프로젝트의 분석 결과는 투자 권유가 아니며, 실제 투자 판단과 책임은 사용자 본인에게 있습니다.
+
+## 설치 및 요구 사항
+
+1. **Claude Code** (CLI, 데스크톱 앱 또는 IDE 확장)
+2. **Python 3.10+** — 가격 조회 스킬, 모의 투자 엔진, 기록 검증 hook이 사용합니다. 표준 라이브러리만 쓰므로 추가 패키지 설치는 필요 없습니다.
+3. 저장소 받기
+   ```bash
+   git clone https://github.com/hyunw0517/Stock-Analysis.git
+   cd Stock-Analysis
+   ```
+4. Claude Code에서 이 폴더를 열고 `/analyze 삼성전자`처럼 실행합니다.
+
+### Python 실행 명령 (`py`) 관련
+
+에이전트·커맨드·hook(`.claude/settings.json`)은 Python을 **`py`** 명령으로 호출합니다(Windows의 Python Launcher 기준).
+
+- **Windows**: python.org 설치본에 `py`가 포함되어 있어 그대로 동작합니다.
+- **macOS / Linux**: `py` 명령이 없으므로 아래 중 하나를 선택하세요.
+  - `.claude/` 아래 파일의 `py `를 `python3 `로 일괄 치환
+    ```bash
+    grep -rl '\bpy ' .claude/agents .claude/commands .claude/settings.json | xargs sed -i.bak 's/\bpy /python3 /g'
+    ```
+  - 또는 PATH에 `py` → `python3` 심볼릭 링크를 만들기 (`ln -s "$(command -v python3)" ~/.local/bin/py`)
+
+### PDF 보고서 (선택)
+
+`create-report`는 pandoc, wkhtmltopdf, Edge/Chrome 헤드리스, weasyprint 중 시스템에 있는 도구로 PDF를 만듭니다. 아무것도 없으면 HTML만 생성됩니다.
 
 ## 폴더 구조
 
@@ -34,7 +63,8 @@ stock/
 │  └─ portfolio(YYYY-MM-DD)-계좌.md  # /portfolio 실행 결과
 ├─ report/           # report(YYYY-MM-DD).pdf 종합 보고서 (create-report가 생성)
 │  └─ fonts/         # NanumGothic.ttf 등 PDF 임베드용 나눔고딕 폰트 파일
-├─ reference/        # 기술적 분석가의 판단 틀에 참고한 차트 교육 자료(PDF)
+├─ guide.pdf         # 사용 가이드
+├─ LICENSE
 └─ readme.md
 ```
 
@@ -54,7 +84,7 @@ stock/
 
 > `news-analyst`·`industry-researcher`·`geopolitical-analyst` 세 에이전트는 커버 범위가 서로 겹치지 않도록 역할을 나눠 놓았습니다: 종목 직접 뉴스 / 업종 내부 정책·경쟁 / 종목명이 안 나오는 거시·지정학 이슈. 예를 들어 "미국-이란 전쟁", "미국 중간선거 결과"처럼 종목명이 직접 언급되지 않는 이슈는 `geopolitical-analyst`가 전담합니다.
 >
-> `technical-analyst`는 위 네 에이전트와 완전히 다른 축입니다 — 재료(뉴스·재무·산업·거시)가 아니라 **차트 구조 자체**(정배열/역배열, 고점·저점 패턴)만 봅니다. "신고가=호재", "눌림목=매수 기회" 같은 통념을 그대로 따르지 않고, 신고가 직후 쌍봉이 형성되는지, 이동평균선 이탈 후 반등이 진짜 반등인지 속임수인지, 고점/저점 구조상 추세가 전환됐는지를 판정합니다. `reference/` 폴더의 차트 교육 자료(실전 사례 PDF 2건)를 검토해 반영한 판단 틀입니다.
+> `technical-analyst`는 위 네 에이전트와 완전히 다른 축입니다 — 재료(뉴스·재무·산업·거시)가 아니라 **차트 구조 자체**(정배열/역배열, 고점·저점 패턴)만 봅니다. "신고가=호재", "눌림목=매수 기회" 같은 통념을 그대로 따르지 않고, 신고가 직후 쌍봉이 형성되는지, 이동평균선 이탈 후 반등이 진짜 반등인지 속임수인지, 고점/저점 구조상 추세가 전환됐는지를 판정합니다. 외부 차트 교육 자료를 참고해 정리한 판단 틀입니다(원 자료는 저작권 문제로 저장소에 포함하지 않습니다).
 
 각 에이전트는 자기 역할에만 집중하도록 설계되어 있어, 다른 영역(예: 재무 분석가가 뉴스나 투자 의견을 언급하는 것)은 다루지 않습니다.
 
@@ -63,7 +93,7 @@ stock/
 `technical-analyst`는 WebSearch로 가격/캔들 데이터를 추측하는 대신, `.claude/skills/naverstock-web-api/`에 설치된 [naverstock-api-skill](https://github.com/dd3ok/naverstock-api-skill)(MIT 라이선스) 스킬로 네이버증권의 비공식·읽기 전용 공개 API를 직접 호출합니다.
 
 - **용도**: 종목코드 조회(`search.py`), 현재가·52주 최고/최저가·PER/PBR 스냅샷(`stock_summary.py`), 일봉·주봉 OHLCV(`stock_detail_pages.py chart-prices`)
-- **실행 방법**: `py .claude/skills/naverstock-web-api/scripts/<스크립트>.py ...` (이 환경에서는 `python`/`python3`가 아니라 `py`가 실제 Python 3.14를 가리킵니다 — 직접 설치 후 실제 호출로 검증함)
+- **실행 방법**: `py .claude/skills/naverstock-web-api/scripts/<스크립트>.py ...` (macOS/Linux는 위 [Python 실행 명령](#python-실행-명령-py-관련) 참고)
 - **안전 설계**: 로그인·계정·주문·보유종목 등 민감 엔드포인트는 코드 레벨에서 차단(allowlist/denylist), 표준 라이브러리만 사용(추가 의존성 없음), 응답 크기·요청량 상한 적용. 자세한 사용 규칙은 `.claude/skills/naverstock-web-api/SKILL.md`와 `references/safety-rules.md` 참고.
 - **한계**: 비공식·미문서화 API라 경로나 응답 형식이 예고 없이 바뀔 수 있습니다. 로그인/계좌/매매 관련 기능은 없습니다(읽기 전용).
 
@@ -218,8 +248,8 @@ accuracy-verification으로 삼성전자 과거 판단 정확도 검증해줘
 - 재무/뉴스/산업 데이터는 웹 검색 시점의 정보에 의존하므로, 분석 결과에는 데이터 기준일(언제 기준 수치인지)이 함께 표시됩니다.
 - `history-writer`는 `aggressive-strategist`의 출력을 그대로 보존해서 기록할 뿐, 내용을 평가하거나 수정하지 않습니다. 같은 종목·같은 날짜 기록이 이미 있으면 덮어쓰지 않고 먼저 확인을 요청합니다.
 - `create-report`는 PDF 변환 도구(pandoc, wkhtmltopdf, Edge/Chrome, weasyprint 중 하나)가 시스템에 있어야 실제 PDF를 만들 수 있습니다. 아무것도 없으면 HTML 파일만 생성되고 PDF 변환은 실패로 보고됩니다.
-  - **현재 이 Windows 환경 기준 확인된 사실**(2026-11-09 점검): `pandoc`·`wkhtmltopdf`·`python`은 설치되어 있지 않고, **Microsoft Edge**(`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`)만 있어 Edge 헤드리스 모드(`--headless --print-to-pdf`)가 사실상 유일한 변환 수단입니다 — 실제 테스트로 정상 동작 확인함. 다만 Bash 도구의 유닉스 스타일 경로(`/c/...`)를 그대로 `file://` URL에 넣으면 조용히 실패(`ERR_FILE_NOT_FOUND`)하므로 Windows 경로(`cygpath -w`)로 변환해서 넘겨야 합니다.
-  - 나눔고딕 폰트(`NanumGothic.ttf`, `NanumGothicBold.ttf`, `NanumGothicExtraBold.ttf`)는 `./report/fonts/`에 준비되어 있어 정상적으로 임베드됩니다.
+  - Windows에서는 기본 설치된 **Microsoft Edge** 헤드리스 모드(`--headless --print-to-pdf`)로 별도 설치 없이 변환할 수 있습니다. Git Bash의 유닉스 스타일 경로(`/c/...`)를 그대로 `file://` URL에 넣으면 `ERR_FILE_NOT_FOUND`로 실패하므로 `cygpath -w`로 Windows 경로로 바꿔 넘겨야 합니다.
+  - 나눔고딕 폰트(`NanumGothic.ttf`, `NanumGothicBold.ttf`, `NanumGothicExtraBold.ttf`)는 `./report/fonts/`에 포함되어 있어 정상적으로 임베드됩니다.
 - `accuracy-verification`은 과거 기록과 실제 가격을 비교하는 **사후 검증**만 수행하며, 새로운 매수/매도 의견을 내지 않습니다.
 
 ## 변경 이력
@@ -264,3 +294,9 @@ accuracy-verification으로 삼성전자 과거 판단 정확도 검증해줘
   - `history-writer`: 숫자 필드 규칙 명시, 목표 수익률 범위용 `target_return_pct_max` 필드 추가, `geopolitical_risk` 필수 기록
   - `accuracy-verification`: 누락 필드는 `unknown` 처리, 범위 목표 수익률(예전 `"25~30"` 문자열 포함) 해석 규칙 추가
   - 기존 `history/` 기록 3건 보정: 지정학 분석가 도입 전 기록이라 `geopolitical_risk: unknown` 추가, 삼성전자 목표 수익률 `"25~30"` → `target_return_pct: 25` / `target_return_pct_max: 30`
+
+## 라이선스
+
+- 이 프로젝트의 코드와 문서: [MIT License](LICENSE)
+- `.claude/skills/naverstock-web-api/`: [dd3ok/naverstock-api-skill](https://github.com/dd3ok/naverstock-api-skill), MIT License ([원본 LICENSE](.claude/skills/naverstock-web-api/LICENSE))
+- `report/fonts/` 나눔고딕: © NAVER Corporation, SIL Open Font License 1.1 ([OFL.txt](report/fonts/OFL.txt))
