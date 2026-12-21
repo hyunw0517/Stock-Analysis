@@ -1,6 +1,8 @@
-# 주식 분석 에이전트 (프로젝트 전용)
+# 주식 분석 에이전트 (Claude Code)
 
-이 저장소를 연 Claude Code 세션에만 적용되는 서브에이전트 9개를 `.claude/agents/`에, 전체 파이프라인을 한 번에 실행하는 슬래시 커맨드 `/analyze` 등을 `.claude/commands/`에 정의해 두었습니다. 다른 프로젝트에는 영향을 주지 않습니다.
+종목 이름 하나를 입력하면 **재무·뉴스·산업·지정학/매크로·차트** 다섯 분석가 에이전트가 병렬로 조사하고, 공격적 성향의 전략가 에이전트가 최종 판단(적극 매수 ~ 매도, 목표 수익률·손절 라인·진입 타이밍)을 내리는 [Claude Code](https://claude.com/claude-code) 프로젝트입니다. 판단은 기록으로 남아 나중에 실제 주가와 비교해 적중률을 검증하고, 모의 투자로 AI와 내 수익률을 비교할 수 있습니다.
+
+모든 구성(서브에이전트 9개, 슬래시 커맨드, 스크립트, hook)은 `.claude/` 안에 있어 이 폴더를 연 Claude Code 세션에만 적용됩니다. 처음이라면 그림으로 된 [사용 가이드(guide.pdf)](guide.pdf)를 먼저 보세요.
 
 > ⚠️ 이 프로젝트의 분석 결과는 투자 권유가 아니며, 실제 투자 판단과 책임은 사용자 본인에게 있습니다.
 
@@ -15,7 +17,7 @@
 
 에이전트·커맨드·hook(`.claude/settings.json`)은 Python을 **`py`** 명령으로 호출합니다(Windows의 Python Launcher 기준).
 
-- **Windows**: python.org 설치본에 `py`가 포함되어 있어 그대로 동작합니다. 셸(PowerShell / Git Bash)에 관계없이 동작합니다. hook은 셸을 거치지 않는 exec 형식(`command` + `args`)으로 등록되어 있습니다.
+- **Windows**: python.org 설치본에 `py`가 포함되어 있어 그대로 동작합니다. hook은 셸을 거치지 않는 exec 형식(`command` + `args`)으로 등록되어 있어 PowerShell·Git Bash 어느 쪽이든 상관없습니다.
 - **macOS / Linux**: `py` 명령이 없으므로 PATH에 `py` → `python3` 링크를 만드세요. 파일을 고칠 필요가 없습니다.
   ```bash
   mkdir -p ~/.local/bin && ln -s "$(command -v python3)" ~/.local/bin/py   # ~/.local/bin 이 PATH에 있어야 합니다
@@ -29,7 +31,7 @@
 ## 폴더 구조
 
 ```
-stock/
+Stock-Analysis/
 ├─ .claude/
 │  ├─ agents/        # 서브에이전트 9개 (아래 표 참고)
 │  ├─ commands/
@@ -47,8 +49,8 @@ stock/
 │  ├─ settings.json  # hook 등록
 │  └─ skills/
 │     └─ naverstock-web-api/  # 네이버증권 비공식 공개 API 읽기 전용 스킬 (technical-analyst가 사용)
-├─ history/          # 종목명(YYYY-MM-DD).md 판단 기록 (history-writer가 생성)
-├─ review/           # 사후 평가 결과 (aggressive-strategist가 판단 전에 읽음)
+├─ history/          # 종목명(YYYY-MM-DD).md 판단 기록 (history-writer가 생성, git 제외 — 폴더만 .gitkeep으로 유지)
+├─ review/           # 사후 평가 결과 (aggressive-strategist가 판단 전에 읽음, git 제외)
 │  ├─ accuracy/      # 종목명.md 종목별 정확도 검증 (accuracy-verification이 생성)
 │  └─ review(YYYY-MM-DD).md  # 전체 평가 (/review가 생성)
 ├─ portfolio/        # 모의 투자 산출물 (git 제외)
@@ -56,13 +58,15 @@ stock/
 │  ├─ me/ledger.json # 내 계좌(B) 매매 장부
 │  ├─ agent/trades.json  # 에이전트 계좌(A) 시뮬레이션 거래 내역
 │  └─ portfolio(YYYY-MM-DD)-계좌.md  # /portfolio 실행 결과
-├─ report/           # report(YYYY-MM-DD).pdf 종합 보고서 (create-report가 생성)
-│  └─ fonts/         # NanumGothic.ttf 등 PDF 임베드용 나눔고딕 폰트 파일
-├─ guide.pdf         # 사용 가이드 (원본: docs/guide.html)
+├─ report/           # report(YYYY-MM-DD).pdf 종합 보고서 (create-report가 생성, git 제외)
+│  └─ fonts/         # PDF 임베드용 나눔고딕 폰트 + OFL.txt (폰트 라이선스)
 ├─ docs/guide.html   # guide.pdf 원본 — 수정 후 Edge/Chrome 헤드리스 --print-to-pdf 로 다시 생성
+├─ guide.pdf         # 사용 가이드
 ├─ LICENSE
 └─ readme.md
 ```
+
+`history/`·`review/`·`portfolio/`·`report/`의 실행 결과는 각자의 PC에만 쌓이고 저장소에는 올라가지 않습니다. 폴더가 없으면 각 에이전트·스크립트가 필요할 때 만듭니다.
 
 ## 에이전트 목록
 
@@ -161,14 +165,14 @@ PDF 보고서 생성 여부는 `history-writer`가 아니라 `/analyze` 커맨�
 
 ### 3-1. PDF 보고서 생성 (`create-report`)
 
-날짜 하나를 지정하면 `history/`에서 그 날짜의 기록(`종목명(YYYY-MM-DD).md`) 파일을 모두 찾아 한 개의 PDF로 합칩니다. 표지 + 종목별 요약 표 + 종목별 상세 섹션으로 구성되며, **한글 기본 폰트는 `./report/fonts/`에 있는 나눔고딕(NanumGothic)**입니다.
+날짜 하나를 지정하면 `history/`에서 그 날짜의 기록(`종목명(YYYY-MM-DD).md`) 파일을 모두 찾아 한 개의 PDF로 합칩니다. 표지 + 종목별 요약 표 + 종목별 상세 섹션으로 구성되며, **한글 기본 폰트는 `./report/fonts/`에 있는 나눔고딕**(NanumGothic)입니다.
 
 ```
 create-report로 2026-11-09 기록 PDF 보고서 만들어줘
 ```
 
 - 해당 날짜의 기록이 `history/`에 없으면 "해당 날짜의 기록이 없습니다"라고 보고하고 종료합니다.
-- `./report/fonts/NanumGothic.ttf`(및 Bold/ExtraBold)를 `@font-face`로 PDF에 직접 임베드합니다. 혹시 이 폴더가 비어 있으면 `reference/fonts/` → 시스템 폰트 순으로 찾고, 그래도 없으면 대체 폰트(맑은 고딕)로 렌더링되었다고 완료 보고 시 명시합니다.
+- `./report/fonts/NanumGothic.ttf`(및 Bold/ExtraBold)를 `@font-face`로 PDF에 직접 임베드합니다. 혹시 이 폴더가 비어 있으면 시스템 폰트에서 찾고, 그래도 없으면 대체 폰트(맑은 고딕)로 렌더링되었다고 완료 보고 시 명시합니다.
 - PDF 변환은 `pandoc` → `wkhtmltopdf` → Edge/Chrome 헤드리스 → Python `weasyprint` 순서로 사용 가능한 도구를 찾아 시도하며, 모두 실패하면 HTML 파일만 남기고 실패 사실을 보고합니다.
 - 변환용 중간 HTML(폰트 임베드로 10MB 이상)은 PDF 생성이 확인되면 자동 삭제되고, 변환에 실패했을 때만 남습니다.
 - 결과물은 `./report/report(YYYY-MM-DD).pdf`에 저장됩니다. 같은 이름의 파일이 이미 있으면 덮어쓰지 않고 먼저 확인을 요청합니다.
@@ -250,46 +254,9 @@ accuracy-verification으로 삼성전자 과거 판단 정확도 검증해줘
 
 ## 변경 이력
 
-- **2026-11-09 (8)**
-  - 모의 투자 추가: `/portfolio all|me|you`, `/buy`, `/sell` 커맨드, `.claude/scripts/paper_trade.py` 엔진, `paper_trade_config.json` 설정
-  - `aggressive-strategist`: 출력 끝에 "구조화 실행 계획" 블록(진입 방식·진입가·손절가·목표가) 추가. `history-writer`가 frontmatter에 옮기고, 검증 hook이 2026-11-09 이후 기록에 필수로 검사
-  - `/analyze`: 전략가에게 기준가 후보를 함께 넘기고, 기록 후 가격 캐시 갱신 단계(5-1) 추가
-  - `.gitignore`에 `portfolio/` 추가
-
-- **2026-11-09 (7)**
-  - `/review` 커맨드 추가(`.claude/commands/review.md`) + 집계 스크립트(`.claude/scripts/review_aggregate.py`)
-  - 정확도 검증 결과 경로를 `history/accuracy/` → **`review/accuracy/`**로 변경(평가 산출물은 `review/`에 모음). `accuracy-verification`·`aggressive-strategist`·`/analyze` 경로 갱신
-  - `accuracy-verification`: 건별 결과를 고정 열 표로 출력, Bash 권한 추가 후 `naverstock-web-api` 일봉으로 최고/최저/최종 수익률 계산
-  - `aggressive-strategist`: 가장 최근 `review/review(*).md`의 전체 교훈도 판단 전에 읽도록 추가
-
-- **2026-11-09 (6)**
-  - PDF 보고서 생성 확인을 `history-writer`에서 `/analyze`로 이동. 마지막에 Y/N으로 묻고, `Y`면 `create-report`를 실행하며 `N`·빈 입력이면 생략
-
-- **2026-11-09 (5)**
-  - frontmatter 자동 검증 PostToolUse hook 추가(`.claude/settings.json`, `.claude/hooks/validate_history.py`). `history-writer`에 검증 실패 시 재저장 지침 추가
-  - 피드백 루프: `accuracy-verification`에 Write 권한을 주고 결과를 `review/accuracy/종목명.md`에 저장하게 함. `aggressive-strategist`가 판단 전에 이를 읽고 "과거 판단 피드백 반영" 섹션을 출력하도록 수정. `/analyze`에 전달 지침과 검증 실행 제안을 추가
-  - 기존 기록 3건에 `technical_signal: unknown` 추가(technical-analyst 도입 전 기록)
-
-- **2026-11-09 (4)**
-  - `naverstock-web-api` 스킬 설치(`.claude/skills/naverstock-web-api/`, MIT 라이선스, dd3ok/naverstock-api-skill) — `technical-analyst`가 WebSearch 추측 대신 실제 네이버증권 일봉/주봉 OHLCV·52주 고저가·PER/PBR 데이터를 직접 조회하도록 연결. 설치 전 실제 라이브 호출(삼성전자 005930)로 데이터 정합성과 `py`(Python 3.14) 실행 경로를 검증함
-  - `technical-analyst`: tools에 `Bash` 추가, 데이터 소스 섹션 신설(종목코드 조회 → 스냅샷 → 월봉/연봉 OHLCV 순서로 스킬 사용)
-- **2026-11-09 (3)**
-  - PDF 보고서 저장 경로를 `history/reports/` → **`./report/`**로 변경
-  - 나눔고딕 폰트 파일(`NanumGothic.ttf`, `NanumGothicBold.ttf`, `NanumGothicExtraBold.ttf`)이 `./report/fonts/`에 준비됨을 확인 — `create-report`가 이 경로를 1순위로 탐색하도록 수정
-- **2026-11-09 (2)**
-  - 환경 점검: Edge 헤드리스 PDF 변환 실제 테스트로 동작 확인(`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`, 버전 157.x). `pandoc`·`wkhtmltopdf`·`python`은 미설치, 나눔고딕 폰트도 시스템/`reference/fonts/` 어디에도 없음(현재는 맑은 고딕으로 대체됨)을 확인하고 `create-report.md`에 Edge 경로·`file://` 경로 변환 함정(유닉스 경로 그대로 넣으면 `ERR_FILE_NOT_FOUND`)을 구체적으로 반영
-- **2026-11-09 (1)**
-  - `create-report` 신규 추가 — 날짜를 지정하면 `history/`의 해당 날짜 기록들을 모아 `history/reports/report(날짜).pdf`로 생성. 한글 기본 폰트는 나눔고딕(NanumGothic), PDF 변환은 pandoc/wkhtmltopdf/Edge·Chrome 헤드리스/weasyprint 순으로 가용 도구 탐색
-  - `history-writer`: 기록 저장 후 매번 "PDF 보고서를 생성할까요?"라고 묻고 `create-report` 호출을 유도하도록 수정 (직접 PDF를 생성하지는 않음)
-- **2026-11-08 (2)**
-  - `technical-analyst` 신규 추가 — `reference/`의 차트 패턴 교육 자료(신고가 함정, 쌍봉, 이동평균선 속임수, 상승/하락 추세전환) 검토 후 판단 틀로 반영
-  - `aggressive-strategist`: 입력을 "네 전문가"→"다섯 전문가"로 확장, 기술적 분석가의 하락추세전환/속임수 신호는 진입 타이밍을 늦추는 근거로, 상승추세전환(양봉 확인) 신호는 매수를 뒷받침하는 근거로 취급하도록 지침 추가
-  - `history-writer`·`/analyze`: 다섯 전문가 체제로 갱신, frontmatter에 `technical_signal` 필드 추가
-- **2026-11-08 (1)**
-  - `/analyze` 슬래시 커맨드 추가 (`.claude/commands/analyze.md`)
-  - `history-writer`: 숫자 필드 규칙 명시, 목표 수익률 범위용 `target_return_pct_max` 필드 추가, `geopolitical_risk` 필수 기록
-  - `accuracy-verification`: 누락 필드는 `unknown` 처리, 범위 목표 수익률(예전 `"25~30"` 문자열 포함) 해석 규칙 추가
-  - 기존 `history/` 기록 3건 보정: 지정학 분석가 도입 전 기록이라 `geopolitical_risk: unknown` 추가, 삼성전자 목표 수익률 `"25~30"` → `target_return_pct: 25` / `target_return_pct_max: 30`
+- **2026-12-21** — 공개 저장소 정리: MIT LICENSE·폰트 OFL 고지 추가, 설치 안내 범용화(Python 3.14, macOS/Linux `py` 링크), 기록 검증 hook을 셸 무관 exec 형식으로 변경, 사용 가이드 갱신 및 원본(`docs/guide.html`) 추가
+- **2026-11-09** — 모의 투자(`/portfolio`, `/buy`, `/sell`, `paper_trade.py`) 및 전략가의 구조화 실행 계획 추가 · 전체 평가 `/review`와 집계 스크립트 추가, 검증 결과를 `review/`로 분리 · 정확도 검증 → 전략가 피드백 루프 · frontmatter 자동 검증 hook · `/analyze`의 PDF 보고서 Y/N 확인 · `naverstock-web-api` 스킬 연동(실제 일봉/주봉 데이터) · `create-report`(나눔고딕 PDF 보고서) 추가
+- **2026-11-08** — `/analyze` 슬래시 커맨드, `technical-analyst`(차트 패턴) 추가로 다섯 전문가 체제 완성, 기록 frontmatter 숫자 필드 규칙 정리
 
 ## 라이선스
 
