@@ -1,262 +1,198 @@
 # 주식 분석 에이전트 (Claude Code)
 
-종목 이름 하나를 입력하면 **재무·뉴스·산업·지정학/매크로·차트** 다섯 분석가 에이전트가 병렬로 조사하고, 공격적 성향의 전략가 에이전트가 최종 판단(적극 매수 ~ 매도, 목표 수익률·손절 라인·진입 타이밍)을 내리는 [Claude Code](https://claude.com/claude-code) 프로젝트입니다. 판단은 기록으로 남아 나중에 실제 주가와 비교해 적중률을 검증하고, 모의 투자로 AI와 내 수익률을 비교할 수 있습니다.
+Claude Code의 서브에이전트로 주식 분석 "팀"을 꾸려 본 개인 프로젝트임.
 
-모든 구성(서브에이전트 9개, 슬래시 커맨드, 스크립트, hook)은 `.claude/` 안에 있어 이 폴더를 연 Claude Code 세션에만 적용됩니다. 처음이라면 그림으로 된 [사용 가이드(guide.pdf)](guide.pdf)를 먼저 보세요.
+종목 이름 하나를 넣으면 재무·뉴스·산업·지정학/매크로·차트를 맡은 분석가 다섯 명이 동시에 조사함. 그 결과를 공격적 성향의 전략가 한 명이 모아서 최종 판단을 내림. 판단은 적극 매수부터 매도까지 다섯 단계이고, 목표 수익률·손절 라인·진입 타이밍이 함께 나옴.
 
-> ⚠️ 이 프로젝트의 분석 결과는 투자 권유가 아니며, 실제 투자 판단과 책임은 사용자 본인에게 있습니다.
+판단을 내리고 끝내지 않는 데 신경을 썼음. 모든 판단은 기록으로 남기고, 시간이 지나면 실제 주가와 비교해 채점함. 채점 결과는 다음 판단에 다시 들어감. 모의 투자 계좌도 두 개 만들어서, AI 판단대로 사고판 계좌와 내가 직접 사고판 계좌의 수익률을 비교할 수 있게 했음.
 
-## 설치 및 요구 사항
+화면 위주의 사용 안내는 [사용 가이드(guide.pdf)](guide.pdf)에 정리해 두었음.
 
-1. **Claude Code** (CLI, 데스크톱 앱 또는 IDE 확장)
-2. **Python 3.14** — 가격 조회 스킬, 모의 투자 엔진, 기록 검증 hook이 사용합니다. 포함된 `naverstock-web-api` 스킬이 Python 3.14만 지원·검증합니다. 표준 라이브러리만 쓰므로 추가 패키지 설치는 필요 없습니다.
-3. 저장소 받기 — `git clone https://github.com/hyunw0517/Stock-Analysis.git` 또는 GitHub 페이지의 **Code → Download ZIP**
-4. Claude Code에서 이 폴더를 열고 `/analyze 삼성전자`처럼 실행합니다.
+> ⚠️ 분석 결과는 투자 권유가 아님. 실제 투자 판단과 책임은 각자에게 있음.
 
-### Python 실행 명령 (`py`) 관련
+## 어떻게 동작하나
 
-에이전트·커맨드·hook(`.claude/settings.json`)은 Python을 **`py`** 명령으로 호출합니다(Windows의 Python Launcher 기준).
+```
+/analyze 삼성전자
+   │
+   ├─ financial-analyst     재무제표·밸류에이션 → A~D 등급
+   ├─ news-analyst          최근 1개월 종목 뉴스 → 긍정/중립/부정
+   ├─ industry-researcher   업종 동향·경쟁사·규제 → 업종 전망        (5명 병렬)
+   ├─ geopolitical-analyst  전쟁·선거·환율·금리 → 간접 영향
+   └─ technical-analyst     실제 일봉/주봉 차트 → 추세 신호
+          │
+          ▼
+   aggressive-strategist   종합 판단 + 실행 계획 (진입가·손절가·목표가)
+          │                  ↑ 과거 채점 결과(review/)를 읽고 보정
+          ▼
+   history-writer          history/종목명(날짜).md 로 기록 → 검증 hook이 형식 검사
+          │
+          ▼
+   (선택) create-report     그날 기록을 모아 PDF 보고서
+```
 
-- **Windows**: python.org 설치본에 `py`가 포함되어 있어 그대로 동작합니다. hook은 셸을 거치지 않는 exec 형식(`command` + `args`)으로 등록되어 있어 PowerShell·Git Bash 어느 쪽이든 상관없습니다.
-- **macOS / Linux**: `py` 명령이 없으므로 PATH에 `py` → `python3` 링크를 만드세요. 파일을 고칠 필요가 없습니다.
-  ```bash
-  mkdir -p ~/.local/bin && ln -s "$(command -v python3)" ~/.local/bin/py   # ~/.local/bin 이 PATH에 있어야 합니다
-  py --version   # Python 3.14.x 확인
-  ```
+나중에 `/review`를 실행하면 `accuracy-verification`이 기록과 실제 주가를 비교하고, 스크립트가 적중률을 집계함. `/portfolio`는 같은 기록으로 모의 투자 수익률을 계산함.
 
-### PDF 보고서 (선택)
+## 설계하면서 정한 것들
 
-`create-report`는 pandoc, wkhtmltopdf, Edge/Chrome 헤드리스, weasyprint 중 시스템에 있는 도구로 PDF를 만듭니다. 아무것도 없으면 HTML만 생성됩니다.
+- **분석가끼리 담당 범위가 겹치지 않게 했음.** 뉴스 분석가는 종목명이 직접 나오는 뉴스만, 산업 연구원은 업종에 직결된 정책·경쟁만 봄. 지정학 분석가는 "미국 중간선거"처럼 종목명이 나오지 않는 거시 이슈만 맡음. 같은 사건이 여러 번 반영되거나, 아무도 다루지 않는 빈틈이 생기지 않게 하려는 것.
+- **차트는 추측하지 않고 실제 데이터로 봄.** `technical-analyst`는 웹 검색으로 가격을 짐작하지 않음. [naverstock-api-skill](https://github.com/dd3ok/naverstock-api-skill)(MIT)로 네이버증권의 일봉·주봉 데이터를 직접 받음. 판단 기준도 "신고가는 호재" 같은 통념 대신 쌍봉, 이동평균선 속임수, 추세전환 완성 여부 같은 구조로 잡았음. 외부 차트 교육 자료를 참고해 정리했고, 원 자료는 저작권 때문에 저장소에 넣지 않았음.
+- **채점은 LLM이 아니라 스크립트가 함.** 적중률은 `review_aggregate.py`가 기록의 frontmatter와 건별 검증 결과를 조인해서 계산함. 숫자를 모델이 세게 두면 그럴듯하게 틀릴 수 있기 때문. 채점 대상이 10건 미만이면 결과에 "표본 부족, 잠정"을 붙이고, 분석한 지 2주가 안 된 기록은 채점에서 뺌.
+- **피드백은 보정에만 씀.** 전략가는 과거 채점 결과를 보고 목표·손절·타이밍을 조정하지만, 판정 방향(매수↔매도)을 뒤집는 근거로는 쓰지 않음. 검증 건수가 3건 미만이면 보정 폭도 작게 함.
+- **기록 형식은 hook으로 강제함.** 기록이 저장될 때마다 `validate_history.py`가 필수 필드, 허용 값, 숫자 형식, 손절가 < 진입가 < 목표가 관계를 검사함. 틀리면 에이전트에게 오류를 돌려줘서 스스로 고치게 함.
+- **모의 투자는 미래 데이터를 쓰지 않음.** 분석일 당일 봉은 쓰지 않고, 같은 봉에서 손절가와 목표가가 모두 닿으면 보수적으로 손절로 처리함.
 
-## 폴더 구조
+## 구성
+
+| 에이전트 | 역할 |
+|---|---|
+| `financial-analyst` | 매출 추이, 영업이익률·순이익률, PER·PBR·ROE, 부채비율·유동비율 → 재무 건전성 A~D |
+| `news-analyst` | 최근 1개월 **종목 직접 뉴스**를 호재/악재로 분류 → 시장 심리 |
+| `industry-researcher` | **업종에 직결된** 글로벌 동향, 경쟁사 실적, 정책·규제 → 업종 전망 |
+| `geopolitical-analyst` | 전쟁, 선거, 환율, 금리, 원자재, 통상 갈등 등 **종목명이 안 나오는 거시 이슈**의 간접 영향 |
+| `technical-analyst` | 가격·거래량·이동평균선 구조만 보고 신고가 함정, 쌍봉, 속임수, 추세전환 판정 |
+| `aggressive-strategist` | 다섯 분석을 종합해 최종 판단 + 목표 수익률·손절 라인·진입 타이밍 + 구조화 실행 계획 |
+| `history-writer` | 전략가의 판단을 내용 그대로 `history/종목명(날짜).md`에 기록 |
+| `create-report` | 특정 날짜의 기록을 모아 `report/report(날짜).pdf` 생성 (나눔고딕) |
+| `accuracy-verification` | 과거 판단을 실제 가격과 비교해 `review/accuracy/종목명.md`에 저장 |
+
+| 커맨드 | 하는 일 |
+|---|---|
+| `/analyze 종목명 [기준일]` | 위 파이프라인 전체 실행 (마지막에 PDF 보고서 생성 여부를 Y/N으로 물음) |
+| `/review [기간]` | 기록이 있는 전 종목을 병렬 검증하고 판정별·전문가 신호별 적중률 집계 |
+| `/portfolio all\|me\|you` | 모의 투자 현황 (AI 계좌 / 내 계좌 / 비교) |
+| `/buy`, `/sell` | 내 모의 계좌에 매수·매도 기록 |
 
 ```
 Stock-Analysis/
 ├─ .claude/
-│  ├─ agents/        # 서브에이전트 9개 (아래 표 참고)
-│  ├─ commands/
-│  │  ├─ analyze.md  # /analyze 슬래시 커맨드 (전체 파이프라인)
-│  │  ├─ review.md   # /review 슬래시 커맨드 (전 종목 정확도 검증 + 전체 평가)
-│  │  ├─ portfolio.md  # /portfolio all|me|you 모의 투자 현황
-│  │  ├─ buy.md      # /buy 종목 수량|금액 (내 모의 계좌 매수)
-│  │  └─ sell.md     # /sell 종목 수량|전량 (내 모의 계좌 매도)
-│  ├─ scripts/
-│  │  ├─ review_aggregate.py       # /review의 적중률 집계 스크립트
-│  │  ├─ paper_trade.py            # 모의 투자 엔진 (A 자동 시뮬레이션 / B 수동 장부)
-│  │  └─ paper_trade_config.json   # 초기 자금·수수료·세율·판정별 비중 설정
-│  ├─ hooks/
-│  │  └─ validate_history.py  # history 기록 frontmatter 자동 검증 (PostToolUse hook)
-│  ├─ settings.json  # hook 등록
-│  └─ skills/
-│     └─ naverstock-web-api/  # 네이버증권 비공식 공개 API 읽기 전용 스킬 (technical-analyst가 사용)
-├─ history/          # 종목명(YYYY-MM-DD).md 판단 기록 (history-writer가 생성, git 제외 — 폴더만 .gitkeep으로 유지)
-├─ review/           # 사후 평가 결과 (aggressive-strategist가 판단 전에 읽음, git 제외)
-│  ├─ accuracy/      # 종목명.md 종목별 정확도 검증 (accuracy-verification이 생성)
-│  └─ review(YYYY-MM-DD).md  # 전체 평가 (/review가 생성)
-├─ portfolio/        # 모의 투자 산출물 (git 제외)
-│  ├─ prices/        # 종목·KOSPI 일봉 누적 캐시
-│  ├─ me/ledger.json # 내 계좌(B) 매매 장부
-│  ├─ agent/trades.json  # 에이전트 계좌(A) 시뮬레이션 거래 내역
-│  └─ portfolio(YYYY-MM-DD)-계좌.md  # /portfolio 실행 결과
-├─ report/           # report(YYYY-MM-DD).pdf 종합 보고서 (create-report가 생성, git 제외)
-│  └─ fonts/         # PDF 임베드용 나눔고딕 폰트 + OFL.txt (폰트 라이선스)
-├─ docs/guide.html   # guide.pdf 원본 — 수정 후 Edge/Chrome 헤드리스 --print-to-pdf 로 다시 생성
-├─ guide.pdf         # 사용 가이드
-├─ LICENSE
-└─ readme.md
+│  ├─ agents/       # 서브에이전트 9개
+│  ├─ commands/     # analyze, review, portfolio, buy, sell
+│  ├─ scripts/      # review_aggregate.py(적중률 집계), paper_trade.py(모의 투자 엔진), paper_trade_config.json
+│  ├─ hooks/        # validate_history.py (기록 형식 검사)
+│  ├─ settings.json # hook 등록
+│  └─ skills/naverstock-web-api/  # 네이버증권 읽기 전용 API 스킬
+├─ history/         # 판단 기록           ┐
+├─ review/          # 채점 결과           │ 실행 결과는 각자 PC에만 쌓이고
+├─ portfolio/       # 모의 투자 장부·캐시  │ git에는 올리지 않음
+├─ report/          # PDF 보고서          ┘ (report/fonts/ 의 나눔고딕만 포함)
+├─ docs/guide.html  # guide.pdf 원본
+└─ guide.pdf
 ```
 
-`history/`·`review/`·`portfolio/`·`report/`의 실행 결과는 각자의 PC에만 쌓이고 저장소에는 올라가지 않습니다. 폴더가 없으면 각 에이전트·스크립트가 필요할 때 만듭니다.
+## 직접 써 보려면
 
-## 에이전트 목록
+필요한 것은 Claude Code(본인 계정으로 로그인)와 **Python 3.14**뿐임. 스크립트는 표준 라이브러리만 써서 따로 설치할 패키지가 없고, API 키도 필요 없음.
 
-| 이름 | 파일 | 역할 |
-|---|---|---|
-| `financial-analyst` | `.claude/agents/financial-analyst.md` | 재무 분석가 — 매출 추이, 영업이익률, 순이익률, PER, PBR, ROE, 부채비율, 유동비율을 조사하고 A~D 등급으로 재무 건전성 평가 |
-| `news-analyst` | `.claude/agents/news-analyst.md` | 뉴스 분석가 — 최근 1개월 **종목 직접 뉴스**를 호재/악재로 분류하고 시장 심리(긍정/중립/부정) 판정 |
-| `industry-researcher` | `.claude/agents/industry-researcher.md` | 산업 연구원 — **업종에 직결된** 글로벌 동향, 경쟁사 실적, 정책/규제 변화를 조사하고 업종 전망(긍정/중립/부정) 판정 |
-| `geopolitical-analyst` | `.claude/agents/geopolitical-analyst.md` | 지정학/매크로 리스크 분석가 — 전쟁·분쟁, 선거/정권교체, 환율, 금리, 원자재 가격, 통상·외교 갈등 등 **종목명이 직접 언급되지 않는 거시 이슈**가 해당 종목에 미치는 간접 영향을 판정 |
-| `technical-analyst` | `.claude/agents/technical-analyst.md` | 기술적 분석가 — 가격·거래량·이동평균선 구조만 보고 신고가 함정, 쌍봉, 이동평균선 속임수 패턴, 상승/하락 추세전환 완성 여부를 판정 |
-| `aggressive-strategist` | `.claude/agents/aggressive-strategist.md` | 공격적 전략가 — 위 다섯 분석을 종합해 최종 투자 판단(적극 매수/분할 매수/관망/비중 축소/매도) + 목표 수익률/손절 라인/진입 타이밍 제시 |
-| `history-writer` | `.claude/agents/history-writer.md` | 결과 기록자 — `aggressive-strategist`가 판단을 낼 때마다 그 결과를 `history/종목명(날짜).md`로 저장 (사후 검증용). PDF 생성 여부는 묻지 않음(`/analyze`가 Y/N으로 확인) |
-| `create-report` | `.claude/agents/create-report.md` | 보고서 생성자 — 날짜를 지정하면 `history/`의 해당 날짜 기록들을 모아 `./report/report(날짜).pdf`로 생성(한글 폰트: `./report/fonts/`의 나눔고딕 기본) |
-| `accuracy-verification` | `.claude/agents/accuracy-verification.md` | 정확도 검증 — `history/`에 쌓인 과거 판단과 실제 가격 흐름을 비교해 `aggressive-strategist`의 적중률을 측정 (독립 호출) |
+```bash
+git clone https://github.com/hyunw0517/Stock-Analysis.git
+```
 
-> `news-analyst`·`industry-researcher`·`geopolitical-analyst` 세 에이전트는 커버 범위가 서로 겹치지 않도록 역할을 나눠 놓았습니다: 종목 직접 뉴스 / 업종 내부 정책·경쟁 / 종목명이 안 나오는 거시·지정학 이슈. 예를 들어 "미국-이란 전쟁", "미국 중간선거 결과"처럼 종목명이 직접 언급되지 않는 이슈는 `geopolitical-analyst`가 전담합니다.
->
-> `technical-analyst`는 위 네 에이전트와 완전히 다른 축입니다 — 재료(뉴스·재무·산업·거시)가 아니라 **차트 구조 자체**(정배열/역배열, 고점·저점 패턴)만 봅니다. "신고가=호재", "눌림목=매수 기회" 같은 통념을 그대로 따르지 않고, 신고가 직후 쌍봉이 형성되는지, 이동평균선 이탈 후 반등이 진짜 반등인지 속임수인지, 고점/저점 구조상 추세가 전환됐는지를 판정합니다. 외부 차트 교육 자료를 참고해 정리한 판단 틀입니다(원 자료는 저작권 문제로 저장소에 포함하지 않습니다).
+Claude Code에서 이 폴더를 열고 `/analyze 삼성전자`를 실행하면 됨. 사용량은 각자의 Claude 요금제에서 차감되고, Pro 요금제라면 하루 1~3종목 정도가 적당함.
 
-각 에이전트는 자기 역할에만 집중하도록 설계되어 있어, 다른 영역(예: 재무 분석가가 뉴스나 투자 의견을 언급하는 것)은 다루지 않습니다.
+**Python 실행 명령**: Windows에서 써서 모든 스크립트를 `py`(Python Launcher)로 부름. hook은 셸을 거치지 않는 exec 형식(`command` + `args`)으로 등록해 두어서, Windows라면 PowerShell이든 Git Bash든 상관없음. macOS/Linux에는 `py`가 없으니 링크를 하나 만들면 됨.
 
-## `naverstock-web-api` 스킬 (가격·차트 데이터 소스)
+```bash
+mkdir -p ~/.local/bin && ln -s "$(command -v python3)" ~/.local/bin/py   # ~/.local/bin 이 PATH에 있어야 함
+py --version   # Python 3.14.x
+```
 
-`technical-analyst`는 WebSearch로 가격/캔들 데이터를 추측하는 대신, `.claude/skills/naverstock-web-api/`에 설치된 [naverstock-api-skill](https://github.com/dd3ok/naverstock-api-skill)(MIT 라이선스) 스킬로 네이버증권의 비공식·읽기 전용 공개 API를 직접 호출합니다.
-
-- **용도**: 종목코드 조회(`search.py`), 현재가·52주 최고/최저가·PER/PBR 스냅샷(`stock_summary.py`), 일봉·주봉 OHLCV(`stock_detail_pages.py chart-prices`)
-- **실행 방법**: `py .claude/skills/naverstock-web-api/scripts/<스크립트>.py ...` (macOS/Linux는 위 [Python 실행 명령](#python-실행-명령-py-관련) 참고)
-- **안전 설계**: 로그인·계정·주문·보유종목 등 민감 엔드포인트는 코드 레벨에서 차단(allowlist/denylist), 표준 라이브러리만 사용(추가 의존성 없음), 응답 크기·요청량 상한 적용. 자세한 사용 규칙은 `.claude/skills/naverstock-web-api/SKILL.md`와 `references/safety-rules.md` 참고.
-- **한계**: 비공식·미문서화 API라 경로나 응답 형식이 예고 없이 바뀔 수 있습니다. 로그인/계좌/매매 관련 기능은 없습니다(읽기 전용).
+**PDF 보고서**: `create-report`는 pandoc → wkhtmltopdf → Edge/Chrome 헤드리스 → weasyprint 순서로 있는 도구를 씀. Windows는 기본 설치된 Edge로 충분함. 아무 도구도 없으면 HTML만 남김.
 
 ## 사용법
 
-### 0. `/analyze` 슬래시 커맨드 (가장 권장)
-
-다섯 전문가 병렬 분석 → `aggressive-strategist` 종합 → `history-writer` 기록까지 전체 파이프라인을 한 줄로 실행합니다. 정의 파일은 `.claude/commands/analyze.md`입니다.
+### 종목 분석
 
 ```
 /analyze 삼성전자
 /analyze SK하이닉스 2026년 11월 둘째주 기준
 ```
 
-커맨드는 기준일 확정 → 다섯 전문가 병렬 호출 → 종합 판단 → 기준가 확정(전문가별 현재가가 다르면 근거와 함께 선택) → 기록 → 요약 보고 → PDF 보고서 생성 확인(Y/N) 순서로 진행합니다. `Y`를 입력하면 `create-report`가 실행되고, `N`을 입력하거나 아무것도 입력하지 않으면 생략됩니다. 아래 1~3번은 커맨드 없이 직접 지시하는 방법입니다.
+기준일 확정 → 다섯 분석가 병렬 조사 → 종합 판단 → 기준가 확정 → 기록 → 요약 → PDF 여부(Y/N) 순서로 진행함. 에이전트들이 "최근 1개월" 같은 상대 기준으로 움직여서, 특정 시점의 전망이 필요하면 기준일을 붙이는 편이 정확함.
 
-### 1. 개별 호출
-
-Claude Code 대화창에서 특정 종목을 지정해 역할 하나만 쓸 수 있습니다.
+전문가 한 명만 부를 수도 있음.
 
 ```
 financial-analyst로 삼성전자 재무 분석해줘
-```
-
-```
-news-analyst로 카카오 최근 한 달 뉴스 심리 분석해줘
-```
-
-### 2. 전체 파이프라인 직접 호출
-
-다섯 전문가 → 전략가 종합까지 한 번에 요청:
-
-```
-삼성전자 분석해줘, financial-analyst, news-analyst, industry-researcher, geopolitical-analyst,
-technical-analyst를 각각 호출한 다음 aggressive-strategist로 종합해줘
-```
-
-Claude가 다섯 전문가 에이전트를 병렬로 실행하고, 결과가 모두 모이면 `aggressive-strategist`에게 다섯 결과를 입력으로 넘겨 최종 판단(5단계 판정 + 목표 수익률 + 손절 라인 + 진입 타이밍)을 받습니다.
-
-### 3. 결과 기록 (`history-writer`)
-
-`aggressive-strategist`가 최종 판단을 낼 때마다, 그 결과를 `history-writer`에게 넘겨 `history/종목명(날짜).md` 파일로 저장합니다. 파이프라인 전체를 요청하면 자연스럽게 마지막 단계로 이어집니다.
-
-```
-삼성전자 분석해줘. financial-analyst, news-analyst, industry-researcher, geopolitical-analyst,
-technical-analyst 결과를 모아서 aggressive-strategist로 종합하고, 그 결과를 history-writer로 기록까지 남겨줘
-```
-
-기록 파일은 맨 위에 YAML frontmatter를 포함하며, 이후 `accuracy-verification`이 이 값을 기계적으로 읽어 검증에 사용합니다.
-
-| 필드 | 형식 | 비고 |
-|---|---|---|
-| `stock`, `ticker` | 문자열 | 종목코드 확인 불가 시 `unknown` |
-| `analysis_date` | `YYYY-MM-DD` | 분석 기준일 |
-| `reference_price` | 숫자(원) | 분석 시점 기준가 |
-| `verdict` | 적극 매수 / 분할 매수 / 관망 / 비중 축소 / 매도 | |
-| `target_return_pct` | 숫자(%) | 범위로 제시되면 하한값 |
-| `target_return_pct_max` | 숫자(%) | 범위일 때만 기록(상한값) |
-| `stop_loss_pct` | 숫자(%) | 예: `-15` |
-| `financial_grade` | A / B / C / D / unknown | |
-| `news_sentiment`, `industry_outlook`, `geopolitical_risk` | 긍정 / 중립 / 부정 / unknown | |
-| `technical_signal` | 상승추세전환 / 하락추세전환 / 상승추세유지 / 추세전환진행중 / 횡보 / unknown | |
-
-숫자 필드에는 따옴표·`%`·`원`·`~`를 넣지 않습니다. 예: 목표 수익률 "25~30%" → `target_return_pct: 25`, `target_return_pct_max: 30`.
-
-**자동 검증 hook**: `history/종목명(날짜).md`가 Write/Edit로 저장될 때마다 `.claude/hooks/validate_history.py`가 실행되어 필수 필드 누락, 허용되지 않은 값, 숫자 필드 형식, 손절값 부호(0 이하), 파일명과 `stock`·`analysis_date` 일치 여부를 검사합니다. 실패하면 exit 2로 오류를 돌려줘, 기록한 에이전트가 그 메시지를 보고 스스로 고칩니다. 수동 점검: `py .claude/hooks/validate_history.py history/*.md`
-
-PDF 보고서 생성 여부는 `history-writer`가 아니라 `/analyze` 커맨드가 마지막에 **Y/N**으로 묻습니다. `Y`를 입력하면 `create-report`가 실행되고, `N`이나 빈 입력이면 생략됩니다. `history-writer`를 직접 호출한 경우에는 묻지 않으므로, 필요하면 아래처럼 `create-report`를 따로 호출하십시오.
-
-### 3-1. PDF 보고서 생성 (`create-report`)
-
-날짜 하나를 지정하면 `history/`에서 그 날짜의 기록(`종목명(YYYY-MM-DD).md`) 파일을 모두 찾아 한 개의 PDF로 합칩니다. 표지 + 종목별 요약 표 + 종목별 상세 섹션으로 구성되며, **한글 기본 폰트는 `./report/fonts/`에 있는 나눔고딕**(NanumGothic)입니다.
-
-```
+technical-analyst로 LS ELECTRIC 차트 흐름 봐줘
 create-report로 2026-11-09 기록 PDF 보고서 만들어줘
 ```
 
-- 해당 날짜의 기록이 `history/`에 없으면 "해당 날짜의 기록이 없습니다"라고 보고하고 종료합니다.
-- `./report/fonts/NanumGothic.ttf`(및 Bold/ExtraBold)를 `@font-face`로 PDF에 직접 임베드합니다. 혹시 이 폴더가 비어 있으면 시스템 폰트에서 찾고, 그래도 없으면 대체 폰트(맑은 고딕)로 렌더링되었다고 완료 보고 시 명시합니다.
-- PDF 변환은 `pandoc` → `wkhtmltopdf` → Edge/Chrome 헤드리스 → Python `weasyprint` 순서로 사용 가능한 도구를 찾아 시도하며, 모두 실패하면 HTML 파일만 남기고 실패 사실을 보고합니다.
-- 변환용 중간 HTML(폰트 임베드로 10MB 이상)은 PDF 생성이 확인되면 자동 삭제되고, 변환에 실패했을 때만 남습니다.
-- 결과물은 `./report/report(YYYY-MM-DD).pdf`에 저장됩니다. 같은 이름의 파일이 이미 있으면 덮어쓰지 않고 먼저 확인을 요청합니다.
+### 채점 (`/review`)
 
-### 4. 정확도 검증 (`accuracy-verification`, 독립 호출)
-
-다른 에이전트들과 달리 파이프라인에 자동으로 끼지 않고, **필요할 때 따로** 호출합니다. `history/`에 쌓인 과거 `aggressive-strategist` 판단을 실제 가격 흐름과 비교해 적중률을 계산합니다.
+기록이 한 달쯤 쌓이면 돌림.
 
 ```
-accuracy-verification으로 삼성전자 과거 판단 정확도 검증해줘
+/review                         # 전체 기간
+/review 2026-11                 # 11월 기록만
+/review 2026-11-01~2026-11-30   # 구간 지정
 ```
 
-해당 종목에 대한 기록이 `history/`에 없으면 "검증할 과거 기록이 없습니다"라고 보고합니다. 검증 결과는 `review/accuracy/종목명.md`에 저장됩니다(적중/부분/불일치 건수, `target_bias`, `stop_loss_bias`, "전략가에게 주는 교훈").
+종목별 검증 결과는 `review/accuracy/종목명.md`에 쌓임. 적중/부분/불일치 건수, 목표·손절이 얼마나 빗나갔는지(`target_bias`, `stop_loss_bias`), "전략가에게 주는 교훈"이 들어감. 전체 평가는 `review/review(날짜).md`에 저장됨. 판정별, 종목별, 전문가 신호별 적중률과 평균 수익률, 목표 도달률, 손절 터치율을 집계함. 전략가는 다음 분석 때 이 두 파일을 읽음. 종목 하나만 볼 때는 `accuracy-verification으로 삼성전자 과거 판단 정확도 검증해줘`처럼 부르면 됨.
 
-**피드백 루프**: `aggressive-strategist`는 판단 전에 `review/accuracy/종목명.md`와 다른 종목의 검증 결과를 읽고, 출력의 "과거 판단 피드백 반영" 섹션에 무엇을 보정했는지 적습니다. 피드백은 목표·손절·타이밍을 보정하는 데만 쓰고 판정 방향을 뒤집는 근거로는 쓰지 않으며, 검증 건수가 3건 미만이면 보정 폭을 작게 합니다. `target_return_pct_max`가 있는 기록은 하한 도달("목표 도달")과 상한 도달("목표 상단 도달")을 구분해 보고하고, frontmatter에 없는 필드는 `unknown`으로 간주합니다.
+### 모의 투자 (`/portfolio`, `/buy`, `/sell`)
 
-### 4-1. 전체 평가 (`/review`)
+계좌가 두 개임. 실제 주문 기능은 없고 시세만 조회함.
 
-기록이 한 달쯤 쌓이면 실행합니다. 기록이 있는 모든 종목을 `accuracy-verification`으로 **병렬** 검증한 뒤, 판정별·전문가 신호별 적중률을 집계합니다.
-
-```
-/review                         → 전체 기간
-/review 2026-11                 → 2026년 11월 기록만 집계
-/review 2026-11-01~2026-11-30   → 구간 지정
-```
-
-- 종목별 검증 결과는 범위와 상관없이 **전체 이력**으로 `review/accuracy/종목명.md`에 갱신됩니다(전략가 피드백용).
-- 적중률은 LLM이 세지 않고 `.claude/scripts/review_aggregate.py`가 `history/` frontmatter와 `review/accuracy/`의 건별 결과 표를 조인해 계산합니다. 집계 항목: 판정별, 종목별, 다섯 전문가 신호별 적중률과 평균 수익률, 목표 도달률, 목표 대비 실제 최대수익 차이, 손절 터치율.
-- 결과는 `review/review(검증일).md`에 저장되며 "전략가에게 주는 전체 교훈"이 포함됩니다. `aggressive-strategist`는 판단 전에 가장 최근 파일을 읽습니다.
-- 채점 대상이 10건 미만이면 모든 해석에 "표본 부족, 잠정"이 붙습니다. 분석일로부터 2주가 안 된 기록은 "검증 보류"로 집계에서 빠집니다.
-- 가격 데이터는 `accuracy-verification`이 `naverstock-web-api` 스킬로 일봉을 직접 받아 계산합니다(실패 시에만 웹 검색).
-
-### 4-2. 모의 투자 (`/portfolio`, `/buy`, `/sell`)
-
-계좌가 두 개 있습니다. 실제 주문 기능은 없고, 시세 조회(읽기 전용)만 합니다.
-
-| 계좌 | 누가 매매하나 | 방식 |
+| 계좌 | 매매 주체 | 방식 |
 |---|---|---|
-| **A. 에이전트(you)** | `aggressive-strategist`의 실행 계획 | `history/` 기록의 구조화 실행 계획을 일봉에 대입해 스크립트가 규칙대로 체결·청산. 매번 기록 전체로부터 재계산 |
-| **B. 나(me)** | 사용자 | `/buy`, `/sell`로 입력한 매매를 현재가(KRX `nowPrice`)로 `portfolio/me/ledger.json`에 기록 |
+| **A. 에이전트 (you)** | 전략가의 실행 계획 | `history/`의 실행 계획을 일봉에 대입해 스크립트가 체결·청산. 매번 기록 전체로 다시 계산 |
+| **B. 나 (me)** | 나 | `/buy`, `/sell`로 입력한 매매를 현재가로 `portfolio/me/ledger.json`에 기록. 장 마감 중이면 마지막 체결가 |
 
 ```
-/portfolio all        → A + B + 비교
-/portfolio me         → 내 계좌만
-/portfolio you        → 에이전트 계좌만
-/buy 삼성전자 10주     /buy 고영 100만원     /buy 005930 5
-/sell 삼성전자 5주     /sell 고영 전량
+/portfolio all      /portfolio me      /portfolio you
+/buy 삼성전자 10주   /buy 고영 100만원   /buy 005930 5   /buy LS ELECTRIC 20주 114,950원
+/sell 삼성전자 5주   /sell 고영 전량
 ```
 
-- **보고 항목**: 평가금액, 총수익률, 실현손익, 승률, 최대낙폭(MDD), 같은 기간 KOSPI 수익률과 초과수익, 보유 종목, 거래 내역
-- **설정** (`.claude/scripts/paper_trade_config.json`): 초기 자금 각 1,000만 원, 매수·매도 수수료 0.015%, 매도 세금 0.20%(실제 세율에 맞게 조정), 에이전트 비중은 적극 매수 20% 1회, 분할 매수 10%씩 2회(2차는 `entry_price_2`가 있을 때만), 비중 축소 시 보유분 50% 매도, 진입 조건 유효기간 10거래일
-- **A의 체결 규칙**
-  - 진입: 즉시=다음 거래일 시가 / 지정가=저가가 닿으면 min(시가, 지정가) / 돌파=고가가 닿으면 max(시가, 돌파가). 분석일 당일 봉은 쓰지 않습니다(미래 데이터 방지).
-  - 청산: 시가가 이미 손절가 아래면 시가에 손절, 저가가 손절가에 닿으면 손절가에 손절, 목표가도 같은 방식. **같은 봉에서 손절·목표가 모두 닿으면 손절**로 처리하고, 매수 당일에는 손절만 판정합니다.
-  - 보유 중 새 기록: 매수 계열·관망이면 손절가·목표가를 새 값으로 교체(추가 매수 없음), 비중 축소면 다음 거래일 시가에 절반 매도, 매도면 전량 매도. 새 기록은 같은 종목의 미체결 주문을 대체합니다.
-  - 구조화 실행 계획이 없는 2026-11-08 이전 기록은 "다음 거래일 시가 즉시 매수 + 기준가 대비 목표/손절 %"로 추정하고 `[추정 계획]`으로 표시합니다.
-- **구조화 실행 계획**: `aggressive-strategist`가 출력 끝에 `entry_type`(즉시/지정가/돌파/없음), `entry_price`, `entry_price_2`, `entry_valid_days`, `stop_price`, `target_price` 블록을 내고, `history-writer`가 frontmatter에 옮깁니다. 2026-11-09 이후 기록은 검증 hook이 이 필드들을 필수로 검사합니다(매수 판정이면 손절가·목표가 숫자 필수, 손절가 < 진입가 < 목표가).
-- **가격 캐시 주의**: 네이버 일봉 API는 약 1개월치만 주므로 `portfolio/prices/`에 누적합니다. `/analyze`·`/portfolio`·`/buy`·`/sell` 중 하나를 **한 달에 한 번 이상** 실행해야 공백이 생기지 않습니다. 공백 구간은 주봉으로 근사하고 거래 내역에 `⚠주봉근사`로 표시합니다. KOSPI는 최근 약 120거래일까지 조회됩니다.
-- B의 체결가는 조회 시점의 현재가입니다. 장 마감 중이면 마지막 체결가로 기록하고 그 사실을 알려 줍니다.
+현황에는 평가금액, 총수익률, 실현손익, 승률, 최대낙폭(MDD), 같은 기간 KOSPI 대비 초과수익, 보유 종목, 거래 내역이 나옴.
 
-### 5. 특정 시점/기간을 지정하고 싶을 때
+<details>
+<summary>A 계좌의 체결 규칙과 설정</summary>
 
-각 에이전트는 "최근 3년", "최근 1개월" 같은 상대 기준으로 동작하므로, 특정 주차 전망이 필요하면 기준일을 명시하면 더 정확합니다.
+- **설정** (`.claude/scripts/paper_trade_config.json`): 초기 자금 각 1,000만 원, 수수료 0.015%, 매도세 0.20%. 비중은 적극 매수 20% 1회, 분할 매수 10%씩 2회(2차는 `entry_price_2`가 있을 때만), 비중 축소 시 보유분 50% 매도. 진입 조건 유효기간은 10거래일
+- **진입**: 즉시 = 다음 거래일 시가 / 지정가 = 저가가 닿으면 min(시가, 지정가) / 돌파 = 고가가 닿으면 max(시가, 돌파가). 분석일 당일 봉은 쓰지 않음
+- **청산**: 시가가 이미 손절가 아래면 시가에, 저가가 손절가에 닿으면 손절가에 손절. 목표가도 같은 방식. 같은 봉에서 둘 다 닿으면 손절로 처리하고, 매수 당일에는 손절만 판정
+- **보유 중 새 기록**: 매수 계열·관망이면 손절가·목표가만 교체(추가 매수 없음), 비중 축소면 다음 거래일 시가에 절반, 매도면 전량. 새 기록은 같은 종목의 미체결 주문을 대체
+- **실행 계획이 없는 2026-11-08 이전 기록**은 "다음 거래일 시가 즉시 매수 + 기준가 대비 목표/손절 %"로 추정하고 `[추정 계획]`으로 표시
+- **가격 캐시**: 네이버 일봉 API가 약 1개월치만 줘서 `portfolio/prices/`에 누적함. `/analyze`·`/portfolio`·`/buy`·`/sell` 중 하나를 한 달에 한 번 이상 돌려야 빈 구간이 안 생김. 빈 구간은 주봉으로 근사하고 `⚠주봉근사`로 표시함.
 
-```
-2026년 11월 둘째주 SK하이닉스 전망 분석해줘
-```
+</details>
 
-## 참고 / 주의사항
+<details>
+<summary>기록 파일(frontmatter) 형식</summary>
 
-- **새 세션에서만 이름으로 직접 호출 가능(커맨드 포함)**: `.claude/agents/*.md`와 `.claude/commands/*.md` 파일은 세션 시작 시점에 로드됩니다. 에이전트를 추가/수정한 **같은 세션 안**에서는 `financial-analyst` 같은 이름으로 바로 호출하면 "Agent type not found" 오류가 날 수 있습니다. 이 경우 Claude Code를 재시작(새 세션 시작)하면 정상적으로 이름 호출이 됩니다.
-- 모든 에이전트는 **투자 책임을 대신하지 않습니다.** `aggressive-strategist`의 결론은 공격적 성향을 가정한 하나의 관점일 뿐이며, 실제 투자 판단과 책임은 사용자 본인에게 있습니다.
-- 재무/뉴스/산업 데이터는 웹 검색 시점의 정보에 의존하므로, 분석 결과에는 데이터 기준일(언제 기준 수치인지)이 함께 표시됩니다.
-- `history-writer`는 `aggressive-strategist`의 출력을 그대로 보존해서 기록할 뿐, 내용을 평가하거나 수정하지 않습니다. 같은 종목·같은 날짜 기록이 이미 있으면 덮어쓰지 않고 먼저 확인을 요청합니다.
-- `create-report`는 PDF 변환 도구(pandoc, wkhtmltopdf, Edge/Chrome, weasyprint 중 하나)가 시스템에 있어야 실제 PDF를 만들 수 있습니다. 아무것도 없으면 HTML 파일만 생성되고 PDF 변환은 실패로 보고됩니다.
-  - Windows에서는 기본 설치된 **Microsoft Edge** 헤드리스 모드(`--headless --print-to-pdf`)로 별도 설치 없이 변환할 수 있습니다. Git Bash의 유닉스 스타일 경로(`/c/...`)를 그대로 `file://` URL에 넣으면 `ERR_FILE_NOT_FOUND`로 실패하므로 `cygpath -w`로 Windows 경로로 바꿔 넘겨야 합니다.
-  - 나눔고딕 폰트(`NanumGothic.ttf`, `NanumGothicBold.ttf`, `NanumGothicExtraBold.ttf`)는 `./report/fonts/`에 포함되어 있어 정상적으로 임베드됩니다.
-- `accuracy-verification`은 과거 기록과 실제 가격을 비교하는 **사후 검증**만 수행하며, 새로운 매수/매도 의견을 내지 않습니다.
+`history/종목명(YYYY-MM-DD).md` 맨 위에 YAML frontmatter가 들어가고, 채점과 모의 투자가 이 값을 기계적으로 읽음.
+
+| 필드 | 형식 |
+|---|---|
+| `stock`, `ticker` | 문자열 (종목코드를 모르면 `unknown`) |
+| `analysis_date` | `YYYY-MM-DD` |
+| `reference_price` | 숫자(원), 분석 시점 기준가 |
+| `verdict` | 적극 매수 / 분할 매수 / 관망 / 비중 축소 / 매도 |
+| `target_return_pct`, `target_return_pct_max` | 숫자(%). 범위면 하한/상한, 예: "25~30%" → `25`, `30` |
+| `stop_loss_pct` | 숫자(%), 예: `-15` |
+| `financial_grade` | A / B / C / D / unknown |
+| `news_sentiment`, `industry_outlook`, `geopolitical_risk` | 긍정 / 중립 / 부정 / unknown |
+| `technical_signal` | 상승추세전환 / 하락추세전환 / 상승추세유지 / 추세전환진행중 / 횡보 / unknown |
+| `entry_type`, `entry_price`, `entry_price_2`, `entry_valid_days`, `stop_price`, `target_price` | 구조화 실행 계획 (2026-11-09 이후 기록은 필수) |
+
+숫자 필드에는 따옴표, `%`, `원`, `~`를 넣지 않음. 직접 점검하려면 `py .claude/hooks/validate_history.py history/*.md`를 실행함.
+
+</details>
+
+## 한계
+
+- 주가는 네이버증권의 **비공식** 공개 API로 받음. 사이트가 바뀌면 조회가 안 될 수 있음. 로그인·계좌·주문 관련 엔드포인트는 스킬 코드에서 막혀 있음.
+- 재무·뉴스·산업 정보는 웹 검색 시점에 의존함. 그래서 결과마다 데이터 기준일을 함께 적게 했음.
+- 전략가는 일부러 "공격적" 성향으로 만들었음. 결론은 그 관점에서 본 하나의 의견임.
+- 에이전트나 커맨드 파일을 고쳤다면 Claude Code를 새 세션으로 다시 열어야 반영됨. 같은 세션에서는 "Agent type not found"가 날 수 있음.
 
 ## 변경 이력
 
-- **2026-12-21** — 공개 저장소 정리: MIT LICENSE·폰트 OFL 고지 추가, 설치 안내 범용화(Python 3.14, macOS/Linux `py` 링크), 기록 검증 hook을 셸 무관 exec 형식으로 변경, 사용 가이드 갱신 및 원본(`docs/guide.html`) 추가
-- **2026-11-09** — 모의 투자(`/portfolio`, `/buy`, `/sell`, `paper_trade.py`) 및 전략가의 구조화 실행 계획 추가 · 전체 평가 `/review`와 집계 스크립트 추가, 검증 결과를 `review/`로 분리 · 정확도 검증 → 전략가 피드백 루프 · frontmatter 자동 검증 hook · `/analyze`의 PDF 보고서 Y/N 확인 · `naverstock-web-api` 스킬 연동(실제 일봉/주봉 데이터) · `create-report`(나눔고딕 PDF 보고서) 추가
-- **2026-11-08** — `/analyze` 슬래시 커맨드, `technical-analyst`(차트 패턴) 추가로 다섯 전문가 체제 완성, 기록 frontmatter 숫자 필드 규칙 정리
+- **2026-12-21** — 공개 저장소로 정리. MIT 라이선스·폰트 OFL 고지 추가, 설치 안내 정리(Python 3.14, macOS/Linux `py` 링크), 검증 hook을 셸과 무관한 exec 형식으로 변경, 사용 가이드 갱신 및 원본(`docs/guide.html`) 추가
+- **2026-11-09** — 모의 투자(`/portfolio`, `/buy`, `/sell`)와 구조화 실행 계획 추가. `/review`와 집계 스크립트 추가, 채점 결과를 `review/`로 분리. 채점 → 전략가 피드백 루프, 기록 검증 hook, `/analyze`의 PDF Y/N 확인, `naverstock-web-api` 스킬 연동, `create-report` 추가
+- **2026-11-08** — `/analyze` 커맨드와 `technical-analyst` 추가로 다섯 분석가 체제 완성, 기록 숫자 필드 규칙 정리
 
 ## 라이선스
 
