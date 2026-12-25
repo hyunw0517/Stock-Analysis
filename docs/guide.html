@@ -25,6 +25,7 @@ table { width: 100%; border-collapse: collapse; font-size: 17px; }
 th { background: #f4f5f9; text-align: left; color: #5a6275; font-size: 15px; padding: 13px 14px; border-bottom: 1px solid #d9dde6; }
 td { padding: 13px 14px;}
 .tight td, .tight th { padding: 9px 14px; }
+.cmds td, .cmds th { padding: 6px 14px; }
 td { border-bottom: 1px solid #d9dde6; }
 td.b { font-weight: 700; }
 .row { display: flex; gap: 20px; }
@@ -208,7 +209,7 @@ ul.dots { padding-left: 22px; font-size: 17px; line-height: 1.75; }
   <h1>AI와 나, 두 계좌로 수익률 대결</h1>
   <div class="row">
     <div class="card" style="padding:26px 28px"><h3 style="font-size:24px;margin-bottom:12px">A. 에이전트 계좌 <span class="gray" style="font-weight:400">(you)</span></h3>
-      <ul class="dots"><li>AI 전략가의 판단대로 <b>자동으로</b> 사고팝니다</li><li>분석 기록의 진입가·손절가·목표가를 실제 주가에 대입해 계산</li><li>보유 중에는 추가 매수 없이 손절가·목표가만 조정</li><li>국내 종목만 지원합니다</li></ul></div>
+      <ul class="dots"><li>AI 전략가의 판단대로 <b>자동으로</b> 사고팝니다</li><li>분석 기록의 진입가·손절가·목표가를 실제 주가에 대입해 계산</li><li>보유 중에는 추가 매수 없이 손절가·목표가만 조정</li><li>국내 종목만 지원합니다</li><li>내가 골라 분석한 종목도 들어 있어, AI 분석만의 효과는 <b>10~11쪽의 비교</b>로 확인</li></ul></div>
     <div class="card" style="padding:26px 28px"><h3 style="font-size:24px;margin-bottom:12px">B. 내 계좌 <span class="gray" style="font-weight:400">(me)</span></h3>
       <ul class="dots"><li>내가 <code class="k">/buy</code>, <code class="k">/sell</code>로 <b>직접</b> 매매</li><li>입력한 순간의 현재가로 체결 기록</li><li>장이 닫혀 있으면 마지막 체결가로 기록</li></ul></div>
   </div>
@@ -227,7 +228,7 @@ ul.dots { padding-left: 22px; font-size: 17px; line-height: 1.75; }
   <div class="row cmd3">
     <div class="card"><h3><code class="k" style="font-weight:400">/buy</code> 매수</h3><div class="codebox">/buy 삼성전자 10주<br>/buy 고영 100만원<br>/buy 005930 5</div><p>수량, 금액, 종목코드 모두 가능. 가격을 붙이면 지정가로 기록</p></div>
     <div class="card"><h3><code class="k" style="font-weight:400">/sell</code> 매도</h3><div class="codebox">/sell 삼성전자 5주<br>/sell 고영 전량</div><p>“전량”이라고 쓰면 보유분을 모두 팝니다</p></div>
-    <div class="card"><h3><code class="k" style="font-weight:400">/portfolio</code> 현황</h3><div class="codebox">/portfolio all<br>/portfolio me<br>/portfolio you</div><p>all = 둘 다 비교, me = 내 계좌, you = AI 계좌</p></div>
+    <div class="card"><h3><code class="k" style="font-weight:400">/portfolio</code> 현황</h3><div class="codebox">/portfolio all<br>/portfolio me<br>/portfolio you</div><p>all = 둘 다, me = 내 계좌, you = AI 계좌. compare는 11쪽 참고</p></div>
   </div>
   <p style="font-size:18px;margin:20px 0 14px">현황에서 보여주는 것: 평가금액, 총수익률, 실현손익, 승률, 최대낙폭, <b>같은 기간 KOSPI 대비 초과수익</b>, 보유 종목, 거래 내역</p>
   <div class="note warn">당일 주가는 시간외 거래가 끝난 <b>저녁 8시 30분 이후</b>에 확정됩니다. 그 전에는 전 거래일까지의 가격으로 계산합니다. “일봉 공백”이나 “가격 조정 확인 필요” 경고가 나오면 그 종목의 결과는 그대로 믿지 마세요.</div>
@@ -235,6 +236,47 @@ ul.dots { padding-left: 22px; font-size: 17px; line-height: 1.75; }
 </section>
 
 <!-- 10 -->
+<section class="slide">
+  <div class="eyebrow">후보 선별 · AI 분석의 효과 확인</div>
+  <h1><code class="k" style="font-weight:400">/screen</code> 분석할 종목을 규칙으로 뽑기</h1>
+  <p style="font-size:18px;line-height:1.65;color:#4a5266;margin:-6px 0 18px">내가 고른 종목만 분석하면, 수익이 나도 AI 덕분인지 종목을 잘 고른 덕분인지 알 수 없습니다.<br>그래서 <b>규칙으로 뽑은 같은 후보</b>를 두 방식으로 매매해 비교합니다.</p>
+  <div class="flow">
+    <div class="card"><b>① /screen</b>금요일 밤이나 주말에<br>후보 3개 선별 (주 1회)</div><i>›</i>
+    <div class="card"><b>② /analyze</b>다음 거래일 아침 8시 전까지<br>후보를 모두 분석</div><i>›</i>
+    <div class="card"><b>③ 20거래일</b>약 한 달<br>기다리기</div><i>›</i>
+    <div class="card"><b>④ /portfolio compare</b>A와 C의<br>결과 비교</div>
+  </div>
+  <table class="tight" style="margin-top:20px;font-size:16px">
+    <tr><th style="width:22%">비교 대상</th><th>매매 방식</th></tr>
+    <tr><td class="b">A (AI 분석)</td><td>AI가 세운 계획대로 매매. 관망이면 사지 않음</td></tr>
+    <tr><td class="b">C (기계적 매매)</td><td>분석 없이 다음 거래일 시가에 사서 20거래일째 종가에 매도. 손절·목표 없음</td></tr>
+  </table>
+  <div class="note info" style="margin-top:18px;font-size:15.5px;padding:12px 20px"><b>선별 기준</b> 시가총액 5천억 원 이상, 흑자, 거래가 활발한 상승 추세 종목 중 최근 60거래일 동안 KOSPI보다 많이 오른 순서</div>
+  <div class="note warn" style="margin-top:12px;font-size:15.5px;padding:12px 20px">후보는 <b>매수 추천이 아니라 분석 대상</b>입니다. 기한 안에 분석하지 않은 후보는 비교에서 빠집니다. <code class="k">/screen test</code>는 저장하지 않는 시험 실행입니다.</div>
+  <div class="foot"><span>주식 분석 에이전트 사용 가이드</span><span>10</span></div>
+</section>
+
+<!-- 11 -->
+<section class="slide">
+  <div class="eyebrow">비교 결과 읽는 법</div>
+  <h1><code class="k" style="font-weight:400">/portfolio compare</code> AI 분석이 도움이 됐을까?</h1>
+  <p style="font-size:18px;line-height:1.65;color:#4a5266;margin:-6px 0 16px">맨 위의 <b>후보별 비교</b>를 먼저 보세요. 후보마다 따로 계산해서 투자 비중이나 현금 부족의 영향을 받지 않습니다.</p>
+  <table class="tight" style="font-size:16.5px">
+    <tr><th style="width:33%">항목</th><th>의미</th></tr>
+    <tr><td class="b">평균 차이 (A − C)</td><td>플러스면 AI 계획대로 매매한 쪽이 평균적으로 나았다는 뜻</td></tr>
+    <tr><td class="b">중앙값</td><td>몇 종목의 큰 수익이나 손실에 덜 흔들리는 값</td></tr>
+    <tr><td class="b">A가 C보다 나았던 건수</td><td>AI 분석이 얼마나 자주 도움이 됐는지</td></tr>
+    <tr><td class="b">최고 성과 후보 1건을 뺀 차이</td><td>여기서 마이너스로 바뀌면 한 종목 덕분에 이긴 것</td></tr>
+    <tr><td class="b">매수한 후보 / 매수하지 않은 후보</td><td>잘 사고판 효과와 사지 않고 피한 효과를 나눠서 확인</td></tr>
+  </table>
+  <div class="row" style="margin-top:18px">
+    <div class="note info" style="font-size:15.5px;padding:14px 20px"><b>수익률 계산</b><br>수수료와 세금을 뺀 값입니다. A는 계획한 전체 금액을 기준으로 하고, 사지 않은 금액은 0%로 봅니다. 20거래일째에도 보유 중이면 그날 종가에 판 것으로 계산합니다.</div>
+    <div class="note warn" style="font-size:15.5px;padding:14px 20px"><b>성급한 결론은 금물</b><br>20거래일이 안 지난 후보는 “진행 중”으로 평균에서 빠집니다. 완료된 후보가 10건 미만이면 “표본 부족, 잠정”이 붙습니다. 아래쪽의 계좌 단위 비교는 참고용입니다.</div>
+  </div>
+  <div class="foot"><span>주식 분석 에이전트 사용 가이드</span><span>11</span></div>
+</section>
+
+<!-- 12 -->
 <section class="slide">
   <div class="eyebrow">AI 판단 채점</div>
   <h1>기록이 쌓이면 적중률을 확인하세요</h1>
@@ -252,10 +294,10 @@ ul.dots { padding-left: 22px; font-size: 17px; line-height: 1.75; }
     <tr><td class="b">비중 축소·매도</td><td>하락했고 KOSPI보다도 부진</td><td>둘 중 하나</td><td>둘 다 아님</td></tr>
   </table>
   <div class="note info" style="margin-top:14px;font-size:15.5px;padding:12px 20px"><b>언제 실행하나요?</b> 평가 기간은 20거래일(약 한 달)과 60거래일입니다. 기간이 안 찬 기록은 “검증 보류”, 사지 못한 매수 계획은 “미체결”로 빠지고, 채점이 10건 미만이면 “표본 부족, 잠정”이 붙습니다.</div>
-  <div class="foot"><span>주식 분석 에이전트 사용 가이드</span><span>10</span></div>
+  <div class="foot"><span>주식 분석 에이전트 사용 가이드</span><span>12</span></div>
 </section>
 
-<!-- 11 -->
+<!-- 13 -->
 <section class="slide">
   <div class="eyebrow">결과물은 어디에?</div>
   <h1>폴더별로 자동 저장됩니다</h1>
@@ -264,17 +306,17 @@ ul.dots { padding-left: 22px; font-size: 17px; line-height: 1.75; }
     <tr><td><code class="k">history</code></td><td>종목별 분석 판단 기록</td><td class="gray">삼성전자(2026-11-09).md</td></tr>
     <tr><td><code class="k">report</code></td><td>PDF 종합 보고서</td><td class="gray">report(2026-11-09).pdf</td></tr>
     <tr><td><code class="k">review</code></td><td>적중률 검증·전체 평가</td><td class="gray">review(2026-12-09).md</td></tr>
-    <tr><td><code class="k">portfolio</code></td><td>모의투자 장부·현황</td><td class="gray">portfolio(2026-11-09)-me.md</td></tr>
+    <tr><td><code class="k">portfolio</code></td><td>모의투자 장부·현황, 후보 선별·비교 결과</td><td class="gray">portfolio(2026-11-09)-me.md</td></tr>
   </table>
   <p style="font-size:15.5px;color:#4a5266;margin-top:10px">처음 받은 저장소에는 이 폴더들이 비어 있습니다. 내 분석 결과는 내 PC에만 쌓이고, Git에는 올라가지 않습니다.</p>
   <div class="row" style="margin-top:14px">
     <div class="card" style="padding:18px 24px"><h3 style="font-size:19px;margin-bottom:10px">PDF 보고서 따로 만들기</h3><div class="codebox" style="font-size:15.5px;padding:14px 20px;color:#c6cbd6">create-report로 2026-11-09 기록<br>PDF 보고서 만들어줘</div></div>
     <div class="card" style="padding:18px 24px"><h3 style="font-size:19px;margin-bottom:10px">.md 파일 보는 법</h3><p style="font-size:17px;line-height:1.65">메모장으로 열어도 되고, Claude에게 <b>“삼성전자 최근 기록 요약해줘”</b>라고 물어봐도 됩니다.</p></div>
   </div>
-  <div class="foot"><span>주식 분석 에이전트 사용 가이드</span><span>11</span></div>
+  <div class="foot"><span>주식 분석 에이전트 사용 가이드</span><span>13</span></div>
 </section>
 
-<!-- 12 -->
+<!-- 14 -->
 <section class="slide warns">
   <div class="eyebrow">꼭 알아두세요</div>
   <h1>사용 전 주의사항</h1>
@@ -286,26 +328,28 @@ ul.dots { padding-left: 22px; font-size: 17px; line-height: 1.75; }
     <div class="card"><h3><span class="ic">📅</span>데이터 기준일</h3><p>재무·뉴스는 웹 검색 시점의 정보입니다. 결과에 표시된 데이터 기준일을 함께 확인하세요.</p></div>
     <div class="card"><h3><span class="ic">🔌</span>비공식 데이터</h3><p>주가는 네이버증권의 비공식 공개 API로 조회합니다. 사이트 변경 시 일시적으로 조회가 안 될 수 있습니다. 고가·저가에 시간외 거래가 포함되어, 모의투자 결과는 정규장 주문과 다를 수 있습니다.</p></div>
   </div>
-  <div class="foot"><span>주식 분석 에이전트 사용 가이드</span><span>12</span></div>
+  <div class="foot"><span>주식 분석 에이전트 사용 가이드</span><span>14</span></div>
 </section>
 
-<!-- 13 -->
+<!-- 15 -->
 <section class="slide">
   <div class="eyebrow">한 장 요약</div>
   <h1>명령어 모음</h1>
-  <table class="tight" style="font-size:16px">
+  <table class="tight cmds" style="font-size:15.5px">
     <tr><th style="width:46%">입력</th><th>하는 일</th></tr>
     <tr><td><code class="k">/analyze 종목명</code></td><td>5명 분석 → 최종 판단 → 기록 (가장 많이 사용)</td></tr>
     <tr><td><code class="k">/buy 종목명 10주</code> · <code class="k">/buy 종목명 100만원</code></td><td>내 모의 계좌에서 매수</td></tr>
     <tr><td><code class="k">/sell 종목명 5주</code> · <code class="k">/sell 종목명 전량</code></td><td>내 모의 계좌에서 매도</td></tr>
     <tr><td><code class="k">/portfolio all</code> · <code class="k">me</code> · <code class="k">you</code></td><td>모의투자 현황 (AI vs 나)</td></tr>
+    <tr><td><code class="k">/screen</code></td><td>이번 주 분석 후보 3개를 규칙으로 선별 (주 1회)</td></tr>
+    <tr><td><code class="k">/portfolio compare</code></td><td>선별 후보로 AI 분석과 기계적 매매 비교</td></tr>
     <tr><td><code class="k">/review</code> · <code class="k">/review 2026-11</code></td><td>지금까지 판단의 적중률 평가</td></tr>
     <tr><td><code class="k">financial-analyst로 ○○ 분석해줘</code></td><td>전문가 한 명만 호출</td></tr>
     <tr><td><code class="k">create-report로 날짜 PDF 만들어줘</code></td><td>해당 날짜 기록을 PDF 보고서로</td></tr>
   </table>
   <div class="note info" style="margin-top:16px;font-size:16px">모르는 게 있으면 그냥 한국어로 물어보세요. 예: <b>“이 폴더에서 뭘 할 수 있어?”</b>, <b>“내 모의투자 수익률 어때?”</b></div>
   <p style="font-size:14px;color:#6b7385;margin-top:10px">저장소: github.com/hyunw0517/Stock-Analysis · MIT License · 자세한 설정은 README 참고</p>
-  <div class="foot"><span>주식 분석 에이전트 사용 가이드</span><span>13</span></div>
+  <div class="foot"><span>주식 분석 에이전트 사용 가이드</span><span>15</span></div>
 </section>
 
 </body>
