@@ -128,6 +128,21 @@ def nth_day(calendar, after, n):
     return days[n - 1] if len(days) >= n else None
 
 
+def next_open_day(calendar, moment):
+    """moment 뒤에 처음 열리는 거래일(그날 08:00가 moment보다 늦은 날). 아직 일봉이 없으면 None."""
+    return next((d for d in calendar if day_start(d) > moment), None)
+
+
+def day_start(date):
+    return dt.datetime.combine(dt.date.fromisoformat(date), dt.time(RECORD_CUTOFF_HOUR), KST)
+
+
+def holding_exit_day(calendar, entry_day, n):
+    """매수일을 1일째로 센 n일째 거래일. 아직 오지 않았으면 None."""
+    days = [d for d in calendar if d >= entry_day]
+    return days[n - 1] if len(days) >= n else None
+
+
 # ---------------------------------------------------------------- 체결·청산
 def entry_fill(etype, price, bar):
     """(체결가, 시가 체결 여부) 또는 None."""

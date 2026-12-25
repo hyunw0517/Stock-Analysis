@@ -4,6 +4,8 @@
 - KOSPI 일봉: marketindex.py chart --range (index-prices는 2026-12 현재 404).
 - 고가·저가에는 시간외 거래(20:00까지)가 포함된다. 정규장 종가는 v2의 regularMarketClosingPrice다.
 - 당일 봉은 20:30 이후에만 확정 봉으로 저장한다.
+- 정규장만의 시가·고가·저가는 최근 5거래일 분봉에서만 구할 수 있어, 갱신할 때마다 캐시의 regular 필드에 쌓는다.
+  지금은 저장과 누락 경고만 하고 체결·채점에는 쓰지 않는다.
 """
 import datetime as dt
 import json
@@ -76,8 +78,12 @@ def chart_rows(payload):
     return rows
 
 
-def fetch_v2(code):
-    payload = skill("stock_detail_pages.py", "daily-prices-v2", "--code", code, "--size", "100")
+def v2_payload(code):
+    return skill("stock_detail_pages.py", "daily-prices-v2", "--code", code, "--size", "100")
+
+
+def parse_v2(code, payload):
+    """(일봉 dict, 응답에 담긴 첫 날짜)."""
     rows, dates = {}, []
     for r in payload["items"]:
         d = iso(r["tradingDateKst"])
@@ -89,6 +95,10 @@ def fetch_v2(code):
     if not rows:
         raise RuntimeError(f"{code} 일봉 응답이 비어 있음")
     return rows, min(dates)
+
+
+def fetch_v2(code):
+    return parse_v2(code, v2_payload(code))
 
 
 def months_back(need_from, now):
@@ -120,6 +130,51 @@ def fetch_weekly(code):
     return {d: v[:4] for d, v in rows.items()}
 
 
+# ---------------------------------------------------------------- 정규장 가격
+def fetch_sessions():
+    """최근 5거래일의 정규장 시간 {날짜: (시작, 끝)}. 개장이 늦춰지는 날이 있어 지수 차트에서 날짜별로 읽는다."""
+    infos = skill("marketindex.py", "chart", "--code", "KOSPI", "--period-type", "week")["marketTimeInfos"]
+    return {iso(d): (v["openTime"], v["closeTime"]) for d, v in infos.items()}
+
+
+def fetch_minutes(code):
+    """최근 5거래일의 10분봉 {날짜: [봉]}. 시간외 거래(20:00까지)도 들어 있다."""
+    payload = skill("stock_detail_pages.py", "chart-prices", "--code", code, "--period-type", "week")
+    return {iso(d): rows for d, rows in payload["priceInfos"].items()}
+
+
+def regular_bars(minutes, sessions, daily, now):
+    """({날짜: [시가, 고가, 저가, 종가]}, 저장하지 않은 이유 목록). 확정된 날만, 일봉과 맞을 때만 담는다."""
+    out, problems = {}, []
+    for d, bars in sorted(minutes.items()):
+        if not confirmed(d, now) or d not in daily:
+            continue
+        if d not in sessions:
+            problems.append(f"{d} 정규장 시간 확인 불가")
+            continue
+        start, end = sessions[d]
+        bars = sorted((b for b in bars if start <= b["localDateTime"] <= end), key=lambda b: b["localDateTime"])
+        if not bars:
+            problems.append(f"{d} 정규장 분봉 없음")
+            continue
+        o, c = float(bars[0]["openPrice"]), float(bars[-1]["currentPrice"])
+        h, l = float(max(b["highPrice"] for b in bars)), float(min(b["lowPrice"] for b in bars))
+        _, day_high, day_low, _, close = daily[d]
+        if close is None or c != close:
+            problems.append(f"{d} 정규장 종가 불일치(분봉 {c:,.10g}, 일봉 {close or 0:,.10g})")
+        elif h > day_high or l < day_low or not l <= min(o, c) <= max(o, c) <= h:
+            problems.append(f"{d} 정규장 고가·저가가 일봉 범위를 벗어남")
+        else:
+            out[d] = [o, h, l, c]
+    return out, problems
+
+
+def regular_missing(cache):
+    """정규장 가격을 쌓기 시작한 날 이후, 일봉은 있는데 정규장 가격이 없는 날."""
+    regular = cache["regular"]
+    return [d for d in sorted(cache["daily"]) if regular and d > min(regular) and d not in regular]
+
+
 # ---------------------------------------------------------------- 확정 봉
 def confirmed(date, at):
     """at 시점에 date의 일봉이 확정됐는지."""
@@ -142,7 +197,8 @@ def cache_path(code):
 
 def load_cache(code):
     c = load_json(cache_path(code), {})
-    out = {"code": code, "daily": {}, "weekly": {}, "verified": [], "adjustments": [], "updated": None, **c}
+    out = {"code": code, "daily": {}, "weekly": {}, "verified": [], "adjustments": [], "regular": {},
+           "regular_old": [], "updated": None, **c}
     if out["updated"]:
         # 장중에 받은 당일 봉과 진행 중인 주의 주봉은 읽을 때도 버린다(예전 캐시 포함).
         at = tr.parse_recorded_at(out["updated"])
@@ -151,8 +207,11 @@ def load_cache(code):
     return out
 
 
-def update_code(code, need_from=None, now=None):
-    """캐시를 갱신하고 경고 목록을 돌려준다. 조회에 실패하면 기존 캐시를 건드리지 않고 예외를 낸다."""
+def update_code(code, need_from=None, now=None, sessions=None):
+    """캐시를 갱신하고 경고 목록을 돌려준다. 조회에 실패하면 기존 캐시를 건드리지 않고 예외를 낸다.
+
+    sessions: fetch_sessions() 결과. 여러 종목을 갱신할 때 한 번만 받아 넘긴다.
+    """
     now = now or tr.now_kst()
     old = load_cache(code)
     need_from = need_from or (now.date() - dt.timedelta(days=60)).isoformat()
@@ -173,6 +232,9 @@ def update_code(code, need_from=None, now=None):
                         f"{daily[sample][3]:,.10g} → {rows.get(sample, [0] * 4)[3]:,.10g}) → 전체를 다시 받음")
         daily, verified = {}, []
         old["weekly"] = {}
+        if old["regular"]:  # 가격 기준이 달라졌으므로 새 값과 섞지 않고 따로 보관한다
+            old["regular_old"].append({"detected_at": now.isoformat(timespec="seconds"), "prices": old["regular"]})
+            old["regular"] = {}
     for d, v in rows.items():
         if v[4] is None and d in daily and len(daily[d]) > 4:
             v = [*v[:4], daily[d][4]]
@@ -184,10 +246,25 @@ def update_code(code, need_from=None, now=None):
     except Exception as e:  # noqa: BLE001 - 주봉은 근사용이라 실패해도 일봉은 저장
         weekly = old["weekly"]
         warnings.append(f"{code}: 주봉 갱신 실패({e})")
+    regular = old["regular"]
+    if code != "KOSPI":
+        try:
+            minutes = fetch_minutes(code)
+            fresh, problems = regular_bars(minutes, fetch_sessions() if sessions is None else sessions, daily, now)
+            regular = {**regular, **fresh}
+            if problems:
+                warnings.append(f"{code}: 정규장 가격을 저장하지 않음 — {'; '.join(problems)}")
+        except Exception as e:  # noqa: BLE001 - 정규장 가격은 누적용이라 실패해도 일봉은 저장
+            warnings.append(f"{code}: 정규장 가격 갱신 실패({e})")
+        missing = regular_missing({"daily": daily, "regular": regular})
+        if missing:
+            warnings.append(f"{code}: 정규장 가격 누락 {len(missing)}거래일({', '.join(missing[-5:])}). "
+                            "5거래일이 지난 날은 다시 받을 수 없습니다(체결·채점에는 영향 없음)")
     save_json(cache_path(code), {
         "code": code, "schema": 2, "daily": dict(sorted(daily.items())),
         "weekly": dict(sorted(one_per_week(weekly, now).items())), "verified": merge_ranges(verified),
-        "adjustments": old["adjustments"], "updated": now.isoformat(timespec="seconds")})
+        "adjustments": old["adjustments"], "regular": dict(sorted(regular.items())),
+        "regular_old": old["regular_old"], "updated": now.isoformat(timespec="seconds")})
     return warnings
 
 
@@ -203,10 +280,15 @@ def merge_ranges(ranges):
 
 def update_prices(codes, need_from=None, now=None):
     """(실패 목록, 경고 목록)."""
-    failed, warnings = [], []
+    failed, warnings, sessions = [], [], {}
+    if set(codes) - {"KOSPI"}:
+        try:
+            sessions = fetch_sessions()
+        except Exception as e:  # noqa: BLE001 - 정규장 가격만 이번에 쌓지 못한다
+            warnings.append(f"정규장 시간 조회 실패({e})")
     for code in sorted(set(codes)):
         try:
-            warnings += update_code(code, need_from, now)
+            warnings += update_code(code, need_from, now, sessions)
         except Exception as e:  # noqa: BLE001 - 실패한 종목은 기존 캐시로 계속 진행
             failed.append(f"{code}: {e}")
     return failed, warnings

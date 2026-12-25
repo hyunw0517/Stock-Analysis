@@ -210,13 +210,14 @@ def price_codes(cfg, led):
 
 
 # ---------------------------------------------------------------- A: agent simulation
-def simulate_agent(cfg):
+def simulate_agent(cfg, plans=None):
     """(계좌, 사용한 기록, 참고 메모, 일별 스냅샷).
 
     하루를 ① 시가 매도 → ② 매수(분석일·종목코드·차수 순) → ③ 장중 청산 순서로 처리한다.
     장중 청산 대금은 체결 순서를 알 수 없으므로 같은 날 매수에 쓰지 않는다.
+    plans를 주면 그 기록만으로 계산한다(screener.py의 비교용 A 계좌).
     """
-    plans, excluded = load_plans(cfg)
+    plans, excluded = load_plans(cfg) if plans is None else (plans, [])
     acct = Account(cfg)
     notes = [f"제외: {r['date']} {r['name']} — {r['excluded']}" for r in excluded]
     if not plans:

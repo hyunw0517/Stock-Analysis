@@ -1,0 +1,13 @@
+{
+  "candidates": 3,
+  "min_market_cap": 500000000000,
+  "min_avg_turnover": 5000000000,
+  "turnover_days": 20,
+  "ma_short": 20,
+  "ma_long": 60,
+  "return_days": 60,
+  "c_position_pct": 8,
+  "c_hold_days": 20,
+  "min_sample": 10,
+  "_comment": "종목 선별과 C 계좌 기준. 결과를 보고 나서 바꾸지 마십시오(바꾸면 이전 선별 결과와 비교할 수 없습니다). 금액은 원, c_position_pct는 초기 자금 대비 %."
+}
