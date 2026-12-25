@@ -11,9 +11,9 @@
   py .claude/scripts/paper_trade.py sell --query 삼성전자 (--qty 10 | --all) [--price 72000]
   (--price 생략 시 조회 시점 현재가로 체결)
   py .claude/scripts/paper_trade.py report --account all|me|you [--no-update]
+  py .claude/scripts/paper_trade.py ack-adjustment --code 010120   # 가격 조정 경고를 확인했을 때
 
-가격 데이터는 .claude/skills/naverstock-web-api 스킬(읽기 전용)을 호출하며,
-일봉은 약 1개월치만 제공되므로 portfolio/prices/ 에 누적 캐시한다. 캐시 이전 구간은 주봉으로 근사(approx)한다.
+체결·청산 규칙은 trade_rules.py, 시세 조회와 캐시는 price_cache.py에 있다. 실제 주문 기능은 없다.
 """
 import argparse
 import datetime as dt
@@ -21,21 +21,20 @@ import json
 import math
 import os
 import re
-import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-SKILL = ROOT / ".claude" / "skills" / "naverstock-web-api" / "scripts"
+import price_cache as pc
+import trade_rules as tr
+from price_cache import PORT, ROOT, load_json, save_json, skill, update_prices
+from trade_rules import BUY_VERDICTS, num
+
 CONFIG = Path(__file__).with_name("paper_trade_config.json")
-PORT = Path(os.environ.get("PAPER_TRADE_DIR") or ROOT / "portfolio")  # 테스트 시 다른 폴더로 교체 가능
-PRICES = PORT / "prices"
 ME_LEDGER = PORT / "me" / "ledger.json"
 AGENT_DIR = PORT / "agent"
 HISTORY = Path(os.environ.get("PAPER_TRADE_HISTORY") or ROOT / "history")
-
-NAME_RE = re.compile(r"^(?P<stock>.+)\((?P<date>\d{4}-\d{2}-\d{2})\)\.md$")
-BUY_VERDICTS = ("적극 매수", "분할 매수")
+HOURS_NOTE = ("고가·저가에는 시간외 거래(20:00까지)가 포함됩니다. 정규장에서만 유효한 주문과는 체결·손절·목표 결과가 다를 수 있습니다. "
+              "평가와 종가는 정규장 종가 기준입니다.")
 
 
 # ---------------------------------------------------------------- utils
@@ -49,27 +48,8 @@ def die(msg, code=1):
     sys.exit(code)
 
 
-def num(v):
-    if v is None:
-        return None
-    if isinstance(v, (int, float)):
-        return float(v)
-    s = str(v).replace(",", "").strip()
-    try:
-        return float(s)
-    except ValueError:
-        return None
-
-
-def norm_date(s):
-    s = str(s).strip()
-    if re.fullmatch(r"\d{8}", s):
-        return f"{s[:4]}-{s[4:6]}-{s[6:]}"
-    return s[:10]
-
-
 def today():
-    return dt.date.today().isoformat()
+    return tr.now_kst().date().isoformat()
 
 
 def won(x):
@@ -80,22 +60,6 @@ def pct(x):
     return "-" if x is None else f"{x:+.2f}%"
 
 
-def load_json(path, default):
-    try:
-        with open(path, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return default
-
-
-def save_json(path, data):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, path)
-
-
 def config():
     c = load_json(CONFIG, None)
     if c is None:
@@ -103,14 +67,11 @@ def config():
     return c
 
 
-# ---------------------------------------------------------------- skill calls
-def skill(script, *args):
-    proc = subprocess.run([sys.executable, str(SKILL / script), *args], cwd=str(ROOT),
-                          capture_output=True, timeout=60)
-    if proc.returncode != 0:
-        err = proc.stderr.decode("utf-8", "replace").strip().splitlines()
-        raise RuntimeError(f"{script} {' '.join(args)} 실패: {err[-1] if err else proc.returncode}")
-    return json.loads(proc.stdout.decode("utf-8"))
+# ---------------------------------------------------------------- 종목·현재가
+def summary(code):
+    # consensus 등 부가 조회는 404가 나면 전체가 실패하므로 끈다.
+    return skill("stock_summary.py", "--code", code, "--no-include-consensus", "--no-include-polling",
+                 "--no-include-sosok").get("detail", {})
 
 
 def resolve(query):
@@ -118,7 +79,7 @@ def resolve(query):
     q = query.strip()
     if re.fullmatch(r"A?[0-9A-Za-z]{6}", q) and any(ch.isdigit() for ch in q):
         code = q[-6:].upper()
-        detail = skill("stock_summary.py", "--code", code).get("detail", {})
+        detail = summary(code)
         return code, detail.get("itemname", code)
     items = skill("search.py", "autocomplete", "--query", q).get("result", {}).get("items", [])
     items = [i for i in items if i.get("nationCode") == "KOR" and i.get("category") == "stock"]
@@ -134,66 +95,13 @@ def resolve(query):
 
 
 def quote(code):
-    d = skill("stock_summary.py", "--code", code).get("detail", {})
+    d = summary(code)
     price = num(d.get("nowPrice"))
     if not price:
         raise RuntimeError(f"{code} 현재가 조회 실패")
     return {"code": code, "name": d.get("itemname", code), "price": price,
             "market_status": d.get("marketStatus"), "session": d.get("tradingSessionType"),
             "trade_time": d.get("tradeTime")}
-
-
-# ---------------------------------------------------------------- price cache
-def cache_path(code):
-    return PRICES / f"{code}.json"
-
-
-def update_code(code):
-    c = load_json(cache_path(code), {"code": code, "daily": {}, "weekly": {}})
-    if code == "KOSPI":
-        rows = []
-        for page in ("1", "2"):  # page-size는 60까지만 허용됨(80부터 HTTP 400) → 2페이지 약 120거래일
-            rows += skill("marketindex.py", "index-prices", "--code", "KOSPI", "--page", page, "--page-size", "60")
-        for r in rows:
-            c["daily"][norm_date(r["localTradedAt"])] = [num(r["openPrice"]), num(r["highPrice"]),
-                                                         num(r["lowPrice"]), num(r["closePrice"])]
-    else:
-        for ptype, key in (("month", "daily"), ("year", "weekly")):
-            rows = skill("stock_detail_pages.py", "chart-prices", "--code", code,
-                         "--period-type", ptype).get("priceInfos", [])
-            for r in rows:
-                c[key][norm_date(r["localDate"])] = [num(r["openPrice"]), num(r["highPrice"]),
-                                                     num(r["lowPrice"]), num(r["closePrice"])]
-    c["updated"] = dt.datetime.now().isoformat(timespec="seconds")
-    save_json(cache_path(code), c)
-
-
-def update_prices(codes, quiet=False):
-    failed = []
-    for code in sorted(set(codes)):
-        try:
-            update_code(code)
-        except Exception as e:  # noqa: BLE001 - 네트워크 실패는 캐시로 계속 진행
-            failed.append(f"{code}: {e}")
-    if failed and not quiet:
-        out("가격 갱신 실패(기존 캐시 사용): " + "; ".join(failed))
-    return failed
-
-
-def series(code):
-    """[(date, o, h, l, c, approx)] 날짜순. 일봉 캐시 이전 구간은 주봉(approx=True)으로 채움."""
-    c = load_json(cache_path(code), {"daily": {}, "weekly": {}})
-    daily = {d: v for d, v in c.get("daily", {}).items() if all(x is not None for x in v)}
-    first = min(daily) if daily else "9999-12-31"
-    rows = [(d, *v, False) for d, v in daily.items()]
-    rows += [(d, *v, True) for d, v in c.get("weekly", {}).items()
-             if d < first and all(x is not None for x in v)]
-    return sorted(rows)
-
-
-def last_close(code, on_or_before=None):
-    rows = [r for r in series(code) if on_or_before is None or r[0] <= on_or_before]
-    return rows[-1][4] if rows else None
 
 
 # ---------------------------------------------------------------- account core
@@ -251,8 +159,9 @@ class Account:
 
 
 def equity_curve(acct_events, codes, start):
-    """acct_events: [(date, cash_after, {code: qty})] 시간순 스냅샷. 일별 종가로 평가."""
-    dates = sorted({r[0] for c in codes for r in series(c) if r[0] >= start and not r[5]})
+    """acct_events: [(date, cash_after, {code: qty})] 시간순 스냅샷. 일별 정규장 종가로 평가."""
+    closes = {c: [(b.date, b.close) for b in pc.series(c)] for c in codes}
+    dates = sorted({b.date for c in codes for b in pc.series(c) if b.date >= start and not b.approx})
     curve, i, cash, holding = [], 0, None, {}
     for d in dates:
         while i < len(acct_events) and acct_events[i][0] <= d:
@@ -260,7 +169,7 @@ def equity_curve(acct_events, codes, start):
             i += 1
         if cash is None:
             continue
-        val = cash + sum(q * (last_close(c, d) or 0) for c, q in holding.items())
+        val = cash + sum(q * next((v for x, v in reversed(closes[c]) if x <= d), 0) for c, q in holding.items())
         curve.append((d, val))
     return curve
 
@@ -275,166 +184,199 @@ def mdd(curve):
 
 
 def kospi_return(start):
-    rows = [r for r in series("KOSPI") if r[0] >= start]
-    base = [r for r in series("KOSPI") if r[0] <= start]
+    rows = [b for b in pc.series("KOSPI") if b.date >= start]
+    base = [b for b in pc.series("KOSPI") if b.date <= start]
     if not rows:
         return None
-    b = base[-1][4] if base else rows[0][1]
-    return (rows[-1][4] / b - 1) * 100
+    b = base[-1].close if base else rows[0].open
+    return (rows[-1].close / b - 1) * 100
 
 
 # ---------------------------------------------------------------- history records -> plans
-def frontmatter(path):
-    text = path.read_text(encoding="utf-8").lstrip("﻿")
-    lines = text.splitlines()
-    fm = {}
-    if lines and lines[0].strip() == "---":
-        for line in lines[1:]:
-            if line.strip() == "---":
-                break
-            if ":" in line and not line.lstrip().startswith("#"):
-                k, _, v = line.partition(":")
-                fm[k.strip()] = v.split("#")[0].strip()
-    return fm
-
-
 def load_plans(cfg):
-    plans = []
-    if not HISTORY.is_dir():
-        return plans
-    for p in HISTORY.glob("*.md"):
-        m = NAME_RE.match(p.name)
-        if not m:
-            continue
-        fm = frontmatter(p)
-        code = fm.get("ticker", "unknown")
-        if not re.fullmatch(r"[0-9A-Z]{6}", code or ""):
-            continue
-        ref = num(fm.get("reference_price"))
-        verdict = fm.get("verdict", "")
-        etype = fm.get("entry_type")
-        estimated = etype is None
-        if estimated:  # 구조화 계획 도입 전 기록: 기준가와 % 값으로 추정
-            etype = "즉시" if verdict in BUY_VERDICTS else "없음"
-        stop, target = num(fm.get("stop_price")), num(fm.get("target_price"))
-        if stop is None and ref and num(fm.get("stop_loss_pct")) is not None:
-            stop = ref * (1 + num(fm["stop_loss_pct"]) / 100)
-        if target is None and ref and num(fm.get("target_return_pct")) is not None:
-            target = ref * (1 + num(fm["target_return_pct"]) / 100)
-        plans.append({
-            "date": fm.get("analysis_date", m.group("date")), "code": code,
-            "name": fm.get("stock", m.group("stock")), "verdict": verdict, "entry_type": etype,
-            "entry_price": num(fm.get("entry_price")), "entry_price_2": num(fm.get("entry_price_2")),
-            "stop": stop, "target": target, "estimated": estimated,
-            "valid_days": int(num(fm.get("entry_valid_days")) or cfg["default_entry_valid_days"]),
-        })
-    return sorted(plans, key=lambda x: (x["date"], x["name"]))
+    """(모의투자에 쓰는 기록, 제외한 기록). 제외 기록에는 excluded 사유가 있다."""
+    records = tr.load_records(HISTORY, cfg["default_entry_valid_days"])
+    for r in records:
+        r["excluded"] = r["excluded"] or pc.adjustment_problem(r)
+    return [r for r in records if not r["excluded"]], [r for r in records if r["excluded"]]
+
+
+def price_codes(cfg, led):
+    """시세가 필요한 종목과 가장 이른 날짜(여유 10일)."""
+    records = [r for r in tr.load_records(HISTORY) if tr.CODE_RE.match(r["code"])]
+    codes = {r["code"] for r in records} | {t["code"] for t in led["trades"]}
+    dates = [r["date"] for r in records] + [t["date"] for t in led["trades"]] or [today()]
+    return codes, (dt.date.fromisoformat(min(dates)) - dt.timedelta(days=10)).isoformat()
 
 
 # ---------------------------------------------------------------- A: agent simulation
 def simulate_agent(cfg):
-    plans = load_plans(cfg)
+    """(계좌, 사용한 기록, 참고 메모, 일별 스냅샷).
+
+    하루를 ① 시가 매도 → ② 매수(분석일·종목코드·차수 순) → ③ 장중 청산 순서로 처리한다.
+    장중 청산 대금은 체결 순서를 알 수 없으므로 같은 날 매수에 쓰지 않는다.
+    """
+    plans, excluded = load_plans(cfg)
     acct = Account(cfg)
+    notes = [f"제외: {r['date']} {r['name']} — {r['excluded']}" for r in excluded]
     if not plans:
-        return acct, plans, [], []
+        return acct, plans, notes, []
+    codes = sorted({p["code"] for p in plans})
+    bars = {c: {b.date: b for b in pc.series(c)} for c in codes}
+    cal = pc.calendar(codes)
     start = plans[0]["date"]
-    bars = {c: {r[0]: r for r in series(c)} for c in {p["code"] for p in plans}}
     days = sorted({d for b in bars.values() for d in b if d > start})
-    orders, pending_sell, notes, snaps = [], {}, [], []
-    queue = list(plans)
+    orders, pending_sell, snaps = [], {}, []
+    queue = {c: [p for p in plans if p["code"] == c] for c in codes}
+
+    def set_exits(code, stop, target):
+        if stop is not None:
+            acct.pos[code]["stop"] = stop
+        if target is not None:
+            acct.pos[code]["target"] = target
+
+    def drop_orders(code, why=None):
+        for o in [x for x in orders if x["code"] == code]:
+            orders.remove(o)
+            if why:
+                notes.append(f"{o['plan']['date']} {o['name']} {o['tranche']}차({o['type']}) 주문 취소: {why}")
 
     def apply(plan):
-        code = plan["code"]
-        orders[:] = [o for o in orders if o["code"] != code]   # 새 기록이 이전 미체결 주문을 대체
+        code, v = plan["code"], plan["verdict"]
+        drop_orders(code)                    # 새 기록이 이전 미체결 주문을 대체
         pending_sell.pop(code, None)
         held = code in acct.pos
+        buying = v in BUY_VERDICTS and plan["entry_type"] != "없음"
         if held:
-            if plan["stop"] is not None:
-                acct.pos[code]["stop"] = plan["stop"]
-            if plan["target"] is not None:
-                acct.pos[code]["target"] = plan["target"]
-        v = plan["verdict"]
-        if v in BUY_VERDICTS and not held and plan["entry_type"] != "없음":
-            sizing = cfg["agent_sizing_pct"].get(v, [])
-            for i, pct_ in enumerate(sizing):
+            # 지정가·돌파의 손절가·목표가는 그 조건이 충족돼야 의미가 있으므로 바로 적용하지 않는다.
+            if plan["entry_type"] not in tr.CONDITIONAL:
+                set_exits(code, plan["stop"], plan["target"])
+            if plan["held_stop"] is not None:
+                set_exits(code, plan["held_stop"], None)
+        if buying:
+            for i, pct_ in enumerate(cfg["agent_sizing_pct"].get(v, [])):
                 if i == 0:
                     etype, price = plan["entry_type"], plan["entry_price"]
-                elif plan["entry_price_2"] is not None:
+                elif plan["entry_price_2"] is not None and not held:
                     etype, price = "지정가", plan["entry_price_2"]
                 else:
                     continue
-                if etype in ("지정가", "돌파") and price is None:
+                if held and etype not in tr.CONDITIONAL:
+                    continue
+                if etype in tr.CONDITIONAL and price is None:
                     notes.append(f"{plan['date']} {plan['name']}: {etype} 가격 없음 → {i + 1}차 주문 생략")
                     continue
                 orders.append({"code": code, "name": plan["name"], "type": etype, "price": price,
-                               "budget": acct.initial * pct_ / 100, "left": plan["valid_days"],
-                               "tranche": i + 1, "plan": plan})
+                               "budget": acct.initial * pct_ / 100, "tranche": i + 1, "plan": plan,
+                               "replace_only": held,
+                               "expire": tr.nth_day(cal, plan["date"], plan["valid_days"])})
         elif v == "비중 축소" and held:
             pending_sell[code] = (cfg["agent_reduce_fraction"], f"{plan['date']} 비중 축소 판정")
         elif v == "매도" and held:
             pending_sell[code] = (1.0, f"{plan['date']} 매도 판정")
 
+    def expire(od, d):
+        orders.remove(od)
+        notes.append(f"{d} {od['name']} {od['tranche']}차({od['type']} {won(od['price'] or 0)}): 유효기간 내 미체결 → 취소"
+                     + (" (보유분의 손절가·목표가는 그대로 유지)" if od["replace_only"] else ""))
+
+    def replace_exits(od, px, d):
+        """보유 중 조건부 기록의 조건이 충족됨: 추가 매수 없이 손절가·목표가만 교체. 교체했으면 True."""
+        pos, plan = acct.pos[od["code"]], od["plan"]
+        # 조건 가격에 닿기 전에 기존 손절·목표가 먼저 닿는 경우는 ③에서 청산한다.
+        if (od["type"] == "돌파" and pos["target"] is not None and pos["target"] <= px) or \
+                (od["type"] == "지정가" and pos["stop"] is not None and pos["stop"] >= px):
+            return False
+        set_exits(od["code"], None if plan["held_stop"] is not None else plan["stop"], plan["target"])
+        notes.append(f"{d} {od['name']}: {plan['date']} 기록의 {od['type']} {won(od['price'])}원 조건 충족 → "
+                     f"추가 매수 없이 손절가 {won(pos['stop']) if pos['stop'] else '-'}원, "
+                     f"목표가 {won(pos['target']) if pos['target'] else '-'}원으로 교체")
+        return True
+
     for d in days:
-        while queue and queue[0]["date"] < d:
-            apply(queue.pop(0))
-        for code, b in bars.items():
-            bar = b.get(d)
-            if not bar:
-                continue
-            _, o, h, lo, c, approx = bar
+        today_bars = {c: bars[c][d] for c in codes if d in bars[c]}
+        entered = set()
+        for code, bar in today_bars.items():
+            while queue[code] and queue[code][0]["date"] < bar.start:
+                apply(queue[code].pop(0))
+            # ① 시가 매도
             if code in pending_sell and code in acct.pos:
                 frac, why = pending_sell.pop(code)
                 q = acct.pos[code]["qty"] if frac >= 1 else max(1, int(acct.pos[code]["qty"] * frac))
-                acct.sell(d, code, q, o, why + " → 시가 매도", approx)
-            filled_today = False
-            for od in [x for x in orders if x["code"] == code]:
-                px = None
-                if od["type"] == "즉시":
-                    px = o
-                elif od["type"] == "지정가" and lo <= od["price"]:
-                    px = min(o, od["price"])
-                elif od["type"] == "돌파" and h >= od["price"]:
-                    px = max(o, od["price"])
-                if px is not None:
-                    q = acct.max_qty(od["budget"], px)
-                    orders.remove(od)
-                    if q <= 0:
-                        notes.append(f"{d} {od['name']} {od['tranche']}차: 현금 부족으로 미체결")
-                        continue
-                    acct.buy(d, code, od["name"], q, px,
-                             f"{od['plan']['date']} {od['plan']['verdict']} {od['tranche']}차({od['type']})"
-                             + (" [추정 계획]" if od["plan"]["estimated"] else ""), approx)
-                    acct.pos[code]["stop"] = od["plan"]["stop"]
-                    acct.pos[code]["target"] = od["plan"]["target"]
-                    filled_today = True
-                else:
-                    od["left"] -= 1
-                    if od["left"] <= 0:
-                        orders.remove(od)
-                        notes.append(f"{d} {od['name']} {od['tranche']}차({od['type']} {won(od['price'] or 0)}): "
-                                     f"유효기간 내 미체결 → 취소")
+                acct.sell(d, code, q, bar.open, why + " → 시가 매도", bar.approx)
             p = acct.pos.get(code)
-            if p:
-                s, t = p.get("stop"), p.get("target")
-                hit = None
-                if s and o <= s and not filled_today:
-                    hit = (o, "손절(갭하락, 시가)")
-                elif s and lo <= s:
-                    hit = (s, "손절")
-                elif t and not filled_today and o >= t:
-                    hit = (o, "목표 도달(갭상승, 시가)")
-                elif t and not filled_today and h >= t:
-                    hit = (t, "목표 도달")
-                if hit:
-                    acct.sell(d, code, p["qty"], hit[0], hit[1], approx)
-                    orders[:] = [x for x in orders if x["code"] != code]
+            hit = p and tr.open_exit(bar, p["stop"], p["target"])
+            if hit:
+                acct.sell(d, code, p["qty"], hit[0], hit[2], bar.approx)
+                drop_orders(code, f"{d} 보유분 청산")
+        # ② 매수
+        for od in sorted((o for o in orders if o["code"] in today_bars),
+                         key=lambda o: (o["plan"]["date"], o["code"], o["tranche"])):
+            code, bar, plan = od["code"], today_bars[od["code"]], od["plan"]
+            if od["expire"] and bar.start > od["expire"]:
+                expire(od, d)
+                continue
+            fill = tr.entry_fill(od["type"], od["price"], bar)
+            if fill is None:
+                if od["expire"] and d >= od["expire"]:
+                    expire(od, d)
+                continue
+            px = fill[0]
+            orders.remove(od)
+            problem = tr.fill_problem(px, plan["stop"], plan["target"])
+            if problem:
+                notes.append(f"{d} {od['name']} {od['tranche']}차({od['type']}): {problem}({won(px)}원) → 주문 취소")
+                continue
+            if od["replace_only"]:
+                if replace_exits(od, px, d):
+                    entered.add(code)
+                continue
+            q = acct.max_qty(od["budget"], px)
+            if q <= 0:
+                notes.append(f"{d} {od['name']} {od['tranche']}차: 현금 부족 또는 1주 가격이 배정 금액보다 커서 미체결")
+                continue
+            acct.buy(d, code, od["name"], q, px,
+                     f"{plan['date']} {plan['verdict']} {od['tranche']}차({od['type']})"
+                     + (" [추정 계획]" if plan["estimated"] else ""), bar.approx)
+            acct.pos[code]["stop"], acct.pos[code]["target"] = plan["stop"], plan["target"]
+            entered.add(code)
+        # ③ 장중 청산
+        for code, bar in today_bars.items():
+            p = acct.pos.get(code)
+            hit = p and tr.intraday_exit(bar, p["stop"], p["target"], code in entered)
+            if hit:
+                acct.sell(d, code, p["qty"], hit[0], hit[2], bar.approx)
+                drop_orders(code, f"{d} 보유분 청산")
         snaps.append((d, acct.cash, {k: v["qty"] for k, v in acct.pos.items()}))
-    while queue:  # 아직 다음 거래일이 오지 않은 기록
-        apply(queue.pop(0))
-    for od in orders:
-        notes.append(f"대기 주문: {od['name']} {od['tranche']}차 {od['type']}"
-                     + (f" {won(od['price'])}원" if od["price"] else "") + f" (남은 {od['left']}거래일)")
+    for code in codes:  # 아직 다음 거래일이 오지 않은 기록
+        for plan in queue[code]:
+            apply(plan)
+    for od in list(orders):
+        if od["expire"]:
+            expire(od, od["expire"])
+            continue
+        used = len([x for x in cal if x > od["plan"]["date"]])
+        notes.append(f"대기 {'조건(보유분 손절가·목표가 교체)' if od['replace_only'] else '주문'}: {od['name']} "
+                     f"{od['tranche']}차 {od['type']}" + (f" {won(od['price'])}원" if od["price"] else "")
+                     + f" (남은 {od['plan']['valid_days'] - used}거래일)")
+    for code in codes:
+        first = min(p["date"] for p in plans if p["code"] == code)
+        notes += gap_notes(code, next(p["name"] for p in plans if p["code"] == code), cal, first)
     return acct, plans, notes, snaps
+
+
+def gap_notes(code, name, cal, first):
+    after = [d for d in cal if d > first]
+    if not after:
+        return []
+    weekly, empty = pc.gaps(code, cal, after[0], after[-1])
+    notes = []
+    if weekly:
+        notes.append(f"⚠ {name}: 일봉이 없는 {weekly[0]}~{weekly[-1]} 중 {len(weekly)}거래일을 주봉으로 근사했습니다.")
+    if empty:
+        notes.append(f"⚠ {name}: 일봉 공백 {len(empty)}거래일({', '.join(empty[:5])}{' 등' if len(empty) > 5 else ''}). "
+                     "이 기간의 체결·손절·목표는 반영되지 않았습니다.")
+    return notes
 
 
 # ---------------------------------------------------------------- B: manual ledger
@@ -498,15 +440,12 @@ def cmd_trade(args, side):
         if qty > held:
             die(f"보유 수량({held}주)보다 많이 팔 수 없습니다.", 2)
         t = acct.sell(today(), code, qty, price, "수동 매도")
-    t.update({"recorded_at": dt.datetime.now().isoformat(timespec="seconds"),
+    t.update({"recorded_at": tr.now_kst().replace(tzinfo=None).isoformat(timespec="seconds"),
               "market_status": q["market_status"], "session": q["session"], "quote_time": q["trade_time"],
               "price_source": "지정가" if manual else "현재가", "quote_price": q["price"]})
     led["trades"].append({k: v for k, v in t.items() if k not in ("approx",)})
     save_json(ME_LEDGER, led)
-    try:
-        update_prices([code, "KOSPI"], quiet=True)
-    except Exception:  # noqa: BLE001
-        pass
+    update_prices([code, "KOSPI"])
     closed = not manual and q["market_status"] != "OPEN"
     out(f"[모의 {side}{' · 지정가' if manual else ''}] {q['name']}({code}) {qty}주 × {won(price)}원 = {won(qty * price)}원"
         f" | 수수료 {won(t['fee'])}원" + (f" 세금 {won(t['tax'])}원" if t["tax"] else "")
@@ -521,29 +460,45 @@ def cmd_trade(args, side):
 
 
 # ---------------------------------------------------------------- report
-def section(title, acct, snaps, start, live, extra_notes=()):
+def mark(acct, code):
+    """평가 가격: 마지막 정규장 종가. 그 뒤에 산 종목이면 현재가(실패 시 체결가)."""
+    bars = pc.series(code)
+    last_trade = [t for t in acct.trades if t["code"] == code][-1]
+    if bars and bars[-1].date >= last_trade["date"]:
+        return bars[-1].close, bars[-1].date
+    try:
+        return quote(code)["price"], "현재가"
+    except Exception:  # noqa: BLE001
+        return last_trade["price"], "체결가"
+
+
+def equity(acct, marks):
+    return acct.cash + sum(p["qty"] * marks[c][0] for c, p in acct.pos.items())
+
+
+def section(title, acct, snaps, start, marks, extra_notes=()):
     lines = [f"## {title}", ""]
     if start is None:
-        lines += ["거래 기록이 없습니다.", ""]
+        lines += ["거래 기록이 없습니다.", "", *[f"- {n}" for n in extra_notes], ""]
         return "\n".join(lines)
     held_val, rows = 0.0, []
     for code, p in sorted(acct.pos.items(), key=lambda kv: kv[1]["name"]):
-        px = live.get(code) or last_close(code) or 0
+        px, when = marks[code]
         val = p["qty"] * px
         held_val += val
         avg = p["cost"] / p["qty"]
-        rows.append(f"| {p['name']}({code}) | {p['qty']:,} | {won(avg)} | {won(px)} | {won(val)} | "
+        rows.append(f"| {p['name']}({code}) | {p['qty']:,} | {won(avg)} | {won(px)} ({when}) | {won(val)} | "
                     f"{pct((px / avg - 1) * 100)} | {won(p['stop']) if p.get('stop') else '-'} | "
                     f"{won(p['target']) if p.get('target') else '-'} |")
-    equity = acct.cash + held_val
+    value = acct.cash + held_val
     realized = sum(r["pnl"] for r in acct.realized)
     wins = sum(1 for r in acct.realized if r["pnl"] > 0)
     curve = equity_curve(snaps, set(acct.pos) | {t["code"] for t in acct.trades}, start)
     k = kospi_return(start)
-    total = (equity / acct.initial - 1) * 100
+    total = (value / acct.initial - 1) * 100
     lines += [
         f"- 기간: {start} ~ {today()}",
-        f"- 평가금액 **{won(equity)}원** (초기 {won(acct.initial)}원) → 총수익률 **{pct(total)}**",
+        f"- 평가금액 **{won(value)}원** (초기 {won(acct.initial)}원) → 총수익률 **{pct(total)}**",
         f"- 현금 {won(acct.cash)}원 / 보유 평가 {won(held_val)}원 / 실현손익 {won(realized)}원",
         f"- 매도 {len(acct.realized)}회 중 수익 {wins}회" + (f" (승률 {wins / len(acct.realized) * 100:.0f}%)" if acct.realized else ""),
         f"- 최대낙폭(MDD, 일별 종가 기준): {pct(mdd(curve)) if curve else '-'}",
@@ -551,7 +506,7 @@ def section(title, acct, snaps, start, live, extra_notes=()):
         "",
     ]
     if rows:
-        lines += ["| 종목 | 수량 | 평균단가 | 현재가 | 평가금액 | 수익률 | 손절가 | 목표가 |",
+        lines += ["| 종목 | 수량 | 평균단가 | 평가가격(기준) | 평가금액 | 수익률 | 손절가 | 목표가 |",
                   "|---|---|---|---|---|---|---|---|", *rows, ""]
     else:
         lines += ["보유 종목 없음", ""]
@@ -572,48 +527,50 @@ def section(title, acct, snaps, start, live, extra_notes=()):
 def cmd_report(args):
     cfg = config()
     led = load_me(cfg)
-    plans = load_plans(cfg)
-    codes = {p["code"] for p in plans} | {t["code"] for t in led["trades"]}
-    failed = [] if args.no_update else update_prices(codes | {"KOSPI"}, quiet=True)
+    codes, need_from = price_codes(cfg, led)
+    failed, warnings = ([], []) if args.no_update else update_prices(codes | {"KOSPI"}, need_from)
     want_you = args.account in ("all", "you")
     want_me = args.account in ("all", "me")
-    parts, live = [f"# 모의 투자 현황 ({today()})", ""], {}
+    kospi = pc.series("KOSPI")
+    parts = [f"# 모의 투자 현황 ({today()})", "",
+             f"> 시세 기준: 확정 봉 {kospi[-1].date if kospi else '없음'}까지. {HOURS_NOTE}", ""]
+    if warnings:
+        parts += [*[f"> ⚠ {w}" for w in warnings], ""]
 
-    a_acct = a_snaps = None
+    a_acct = None
     if want_you:
         a_acct, plans, notes, a_snaps = simulate_agent(cfg)
-    if want_me:
-        m_acct, m_snaps = replay_me(cfg, led)
-    held = set(a_acct.pos if a_acct else {}) | set(m_acct.pos if want_me else {})
-    for code in held:
-        try:
-            live[code] = quote(code)["price"]
-        except Exception:  # noqa: BLE001
-            pass
-
-    if want_you:
-        est = sum(1 for p in plans if p["estimated"])
+        a_marks = {c: mark(a_acct, c) for c in a_acct.pos}
         n = list(notes)
+        est = sum(1 for p in plans if p["estimated"])
         if est:
             n.insert(0, f"구조화 실행 계획이 없는 예전 기록 {est}건은 '다음 거래일 시가 즉시 매수 + 기준가 대비 목표/손절 %'로 추정했습니다.")
+        unknown = sum(1 for p in plans if p["time_unknown"])
+        if unknown:
+            n.append(f"작성 시각 미확인: recorded_at 도입 전 기록 {unknown}건은 소급 여부를 확인하지 못한 채 포함했습니다.")
         n.append("체결 규칙: 즉시=다음 거래일 시가 / 지정가=저가가 닿으면 min(시가, 지정가) / 돌파=고가가 닿으면 max(시가, 돌파가). "
                  "같은 봉에서 손절·목표가 모두 닿으면 손절로 처리, 매수 당일에는 손절만 판정합니다.")
         parts.append(section("A. 에이전트 계좌 (you) — aggressive-strategist 계획 자동 시뮬레이션",
-                             a_acct, a_snaps, plans[0]["date"] if plans else None, live, n))
+                             a_acct, a_snaps, plans[0]["date"] if plans else None, a_marks, n))
     if want_me:
+        m_acct, m_snaps = replay_me(cfg, led)
+        m_marks = {c: mark(m_acct, c) for c in m_acct.pos}
         start = led["trades"][0]["date"] if led["trades"] else None
-        parts.append(section("B. 내 계좌 (me) — /buy, /sell 수동 매매", m_acct, m_snaps, start, live))
+        m_notes = [f"⚠ {c}: 가격 조정 확인 필요 — 장부의 수량·가격은 자동으로 바꾸지 않습니다."
+                   for c in sorted({t["code"] for t in led["trades"]})
+                   if any(not a["acknowledged"] and any(t["code"] == c and t["date"] <= a["last_cached"]
+                                                        for t in led["trades"])
+                          for a in pc.load_cache(c)["adjustments"])]
+        parts.append(section("B. 내 계좌 (me) — /buy, /sell 수동 매매", m_acct, m_snaps, start, m_marks, m_notes))
     if want_you and want_me and plans and led["trades"]:
-        a_eq = a_acct.cash + sum(p["qty"] * (live.get(c) or last_close(c) or 0) for c, p in a_acct.pos.items())
-        m_eq = m_acct.cash + sum(p["qty"] * (live.get(c) or last_close(c) or 0) for c, p in m_acct.pos.items())
         parts += ["## A vs B", "",
-                  f"- 에이전트 {pct((a_eq / a_acct.initial - 1) * 100)} vs 나 {pct((m_eq / m_acct.initial - 1) * 100)} "
+                  f"- 에이전트 {pct((equity(a_acct, a_marks) / a_acct.initial - 1) * 100)} vs "
+                  f"나 {pct((equity(m_acct, m_marks) / m_acct.initial - 1) * 100)} "
                   f"(시작일이 다를 수 있으므로 각 계좌의 KOSPI 대비 초과수익도 함께 보십시오)", ""]
     if failed:
         parts += ["> 가격 갱신 실패(캐시 사용): " + "; ".join(failed), ""]
     report = "\n".join(parts)
     if a_acct is not None:
-        AGENT_DIR.mkdir(parents=True, exist_ok=True)
         save_json(AGENT_DIR / "trades.json", a_acct.trades)
     PORT.mkdir(parents=True, exist_ok=True)
     (PORT / f"portfolio({today()})-{args.account}.md").write_text(report, encoding="utf-8")
@@ -640,13 +597,22 @@ def main():
     rp = sub.add_parser("report")
     rp.add_argument("--account", choices=["all", "me", "you"], default="all")
     rp.add_argument("--no-update", action="store_true")
+    ak = sub.add_parser("ack-adjustment", help="가격 조정 경고 확인: 기록의 가격이 그대로 유효할 때만")
+    ak.add_argument("--code", required=True)
     a = ap.parse_args()
 
     if a.cmd == "update-prices":
         cfg = config()
-        codes = a.codes or ({p["code"] for p in load_plans(cfg)} | {t["code"] for t in load_me(cfg)["trades"]})
-        failed = update_prices(set(codes) | {"KOSPI"})
-        out(f"가격 캐시 갱신: {len(set(codes)) + 1 - len(failed)}개 성공, {len(failed)}개 실패")
+        codes, need_from = price_codes(cfg, load_me(cfg))
+        codes = set(a.codes or codes) | {"KOSPI"}
+        failed, warnings = update_prices(codes, need_from)
+        out(f"가격 캐시 갱신: {len(codes) - len(failed)}개 성공, {len(failed)}개 실패")
+        for w in warnings:
+            out(f"⚠ {w}")
+        if failed:
+            out("가격 갱신 실패(기존 캐시 사용): " + "; ".join(failed))
+    elif a.cmd == "ack-adjustment":
+        out(f"{a.code}: 가격 조정 경고 {pc.acknowledge(a.code)}건을 확인 처리했습니다.")
     elif a.cmd == "quote":
         code, _ = resolve(a.query)
         out(json.dumps(quote(code), ensure_ascii=False))
@@ -659,4 +625,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except RuntimeError as e:
+        die(str(e))

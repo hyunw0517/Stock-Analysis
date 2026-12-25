@@ -1,0 +1,9 @@
+{
+  "horizons": [20, 60],
+  "watch": {
+    "20": {"hit_max_pct": 10, "partial_max_pct": 15, "avoided_drop_pct": -10},
+    "60": {"hit_max_pct": 17, "partial_max_pct": 26, "avoided_drop_pct": -17}
+  },
+  "min_sample": 10,
+  "_comment": "채점 기준. 결과를 보고 나서 바꾸지 마십시오(바꾸면 이전 적중률과 비교할 수 없습니다). watch는 관망 판정: 최종 수익률이 hit_max_pct 이하면 적중, partial_max_pct 이하면 부분 적중, 그보다 오르면 불일치. avoided_drop_pct보다 더 떨어졌으면 적중으로 두고 '하락 회피'로 따로 집계합니다."
+}

@@ -33,3 +33,11 @@ report/*
 
 # 외부 차트 교육 자료(재배포 권한 없음) — 로컬 참고용으로만 보관
 reference/
+
+# 비밀값(공개 저장소이므로 절대 올리지 않음)
+.env
+.env.*
+!.env.example
+
+# 기록 검증 hook의 로컬 상태(recorded_at 최초 값)
+.claude/state/

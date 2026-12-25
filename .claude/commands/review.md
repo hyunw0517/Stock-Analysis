@@ -1,5 +1,5 @@
 ---
-description: history/에 쌓인 모든 종목의 과거 판단을 accuracy-verification으로 병렬 검증하고, 판정·전문가 신호별 전체 평가를 review/에 저장합니다.
+description: history/에 쌓인 모든 과거 판단을 스크립트로 채점하고, accuracy-verification의 해석과 판정·전문가 신호별 전체 평가를 review/에 저장합니다.
 argument-hint: [YYYY-MM | YYYY-MM-DD~YYYY-MM-DD] (생략 시 전체 기간)
 ---
 
@@ -10,15 +10,20 @@ argument-hint: [YYYY-MM | YYYY-MM-DD~YYYY-MM-DD] (생략 시 전체 기간)
 1. **범위·대상 확정**
    - 인자가 `YYYY-MM`이면 그달 1일~말일, `YYYY-MM-DD~YYYY-MM-DD`면 그 구간, 없으면 전체 기간을 집계 범위로 정하십시오. 오늘 날짜(YYYY-MM-DD)를 검증일로 정하십시오.
    - `history/` 바로 아래의 `종목명(YYYY-MM-DD).md` 파일을 찾아, 집계 범위에 기록이 하나라도 있는 **종목 목록**을 만드십시오. 하나도 없으면 "평가할 기록이 없습니다"라고 보고하고 종료하십시오.
-   - 범위 안의 기록이 모두 분석일로부터 2주가 안 됐다면, 대부분 "검증 보류"가 된다는 점을 먼저 알리고 그래도 진행할지 한 번만 확인하십시오.
+   - 범위 안의 기록이 모두 분석일로부터 20거래일(약 4주)이 안 됐다면, "검증 보류"가 된다는 점을 먼저 알리고 그래도 진행할지 한 번만 확인하십시오.
 
-2. **종목별 검증 (병렬)**: 종목마다 `accuracy-verification`을 **한 번에 병렬로** 호출하십시오. 각 호출에는 종목명, 종목코드(기록의 `ticker`), 검증일을 전달하고, 범위와 상관없이 **그 종목의 모든 기록을 검증**해 `review/accuracy/종목명.md`를 갱신하라고 지시하십시오(종목별 파일은 전략가 피드백용이므로 항상 전체 이력이어야 합니다). 실패한 종목이 있으면 기록해 두고 나머지로 계속하십시오.
+2. **채점 (스크립트)**: 한 번만 실행하십시오. 전체 기록의 시세를 갱신하고 수익률·목표·손절·적중 여부를 계산해 `review/scores.json`과 `review/scores/종목명.md`에 저장합니다.
+   ```
+   py .claude/scripts/score_history.py
+   ```
+   "가격 갱신 실패"나 "가격 조정 확인 필요"가 나오면 보고서에 그대로 적으십시오.
 
-3. **기계적 집계**: 적중률은 직접 세지 말고 스크립트로 계산하십시오.
-   ```
-   py .claude/scripts/review_aggregate.py --from <시작일> --to <종료일>
-   ```
-   (전체 기간이면 `--from`/`--to` 생략.) 출력된 Markdown(집계 범위, 전체 적중률, 판정·신호별 표, 목표·손절 편향)을 **수치를 바꾸지 말고** 그대로 보고서에 넣으십시오. "검증 결과 없음"으로 나온 기록이 있으면, 해당 종목의 `review/accuracy/` 표에 그 분석일 행이 빠졌다는 뜻이므로 원인을 보고서에 적으십시오.
+3. **집계와 종목별 해석**
+   - 집계: 적중률은 직접 세지 말고 스크립트로 계산하십시오(전체 기간이면 `--from`/`--to` 생략). 출력된 Markdown을 **수치를 바꾸지 말고** 그대로 보고서에 넣으십시오.
+     ```
+     py .claude/scripts/review_aggregate.py --from <시작일> --to <종료일>
+     ```
+   - 해석: 종목마다 `accuracy-verification`을 **한 번에 병렬로** 호출하십시오. 종목명과 검증일, 그리고 "채점은 이미 실행했으니 다시 실행하지 말 것"을 전달하십시오. 실패한 종목은 기록해 두고 나머지로 계속하십시오.
 
 4. **해석**: 집계표를 근거로 다음을 정리하십시오. 표본이 적으면(채점 대상 10건 미만) 모든 해석에 "표본 부족, 잠정"을 붙이십시오.
    - **신호 예측력**: 다섯 전문가 신호 중 결과와 가장 잘 맞은 것과 가장 안 맞은 것 (예: `technical_signal: 하락추세전환`인 건의 평균 최종수익이 실제로 낮았는지, `news_sentiment: 부정`이었는데 오히려 올랐는지)
@@ -33,9 +38,9 @@ argument-hint: [YYYY-MM | YYYY-MM-DD~YYYY-MM-DD] (생략 시 전체 기간)
    scope_from: YYYY-MM-DD 또는 all
    scope_to: YYYY-MM-DD 또는 all
    records: 범위 내 기록 수
-   scored: 채점 대상 수
-   hit_rate_pct: 적중률(숫자, 채점 대상 0건이면 unknown)
-   hit_or_partial_rate_pct: 적중+부분 적중률(숫자)
+   scored: 채점 대상 수(20거래일 기준)
+   hit_rate_pct: 20거래일 적중률(숫자, 채점 대상 0건이면 unknown)
+   hit_or_partial_rate_pct: 20거래일 적중+부분 적중률(숫자)
    target_bias: 과대 | 적정 | 과소 | 판단보류
    stop_loss_bias: 너무좁음 | 적정 | 너무넓음 | 판단보류
    ---
